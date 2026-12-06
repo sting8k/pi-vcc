@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { collectEntriesForBranchSummary, SessionManager } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, SessionBeforeTreeEvent } from "@earendil-works/pi-coding-agent";
-import * as piCore from "@earendil-works/pi-coding-agent";
 import registerExtension from "../index";
 import { assistantText, userMsg } from "./fixtures";
 
@@ -102,12 +101,9 @@ test("cancels an aborted VCC summary before Pi can fall back to its model", () =
   expect(summarize()).toEqual({ cancel: true });
 });
 
-test.skipIf(!("buildSessionProjection" in piCore))("uses edited content with the original recall ref", () => {
+test("uses edited content with the original recall ref", () => {
   writeFileSync(config, JSON.stringify({ summarizeBranches: true }));
   const { session, response, summarize } = setupTree();
-  if (!("appendContextEdit" in session) || typeof session.appendContextEdit !== "function") {
-    throw new Error("Pi exposes session projection without context editing");
-  }
   session.appendContextEdit(response, { content: "Verified the queue backoff." });
   const result = summarize({ entriesToSummarize: session.getBranch().slice(1) })?.summary?.summary;
   expect(result).toContain("Verified the queue backoff. (#3)");

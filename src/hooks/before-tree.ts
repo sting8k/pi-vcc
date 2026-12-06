@@ -1,5 +1,5 @@
 import type { ExtensionAPI, SessionEntry, SessionMessageEntry } from "@earendil-works/pi-coding-agent";
-import * as piCore from "@earendil-works/pi-coding-agent";
+import { buildSessionProjection } from "@earendil-works/pi-coding-agent";
 import { getSessionGlobalIndexById } from "../core/global-indices";
 import { collectLiveMessages } from "./before-compact";
 import { loadSettings } from "../core/settings";
@@ -39,13 +39,9 @@ export const registerBeforeTreeHook = (pi: ExtensionAPI) => {
         messages: [message as SessionMessageEntry["message"]],
       }));
     } else if (entriesToSummarize.some(({ type }: { type: string }) => type === "context_edit")) {
-      // Newer Pi hosts can omit or replace entries. Use their projection to
-      // keep those edits and retain the source IDs for recall.
-      const project = (piCore as typeof piCore & {
-        buildSessionProjection?: (entries: SessionEntry[]) => { entries: ProjectedEntry[] };
-      }).buildSessionProjection;
-      if (!project) return { cancel: true };
-      entries = project(entriesToSummarize).entries;
+      // Context edits can omit or replace entries. Use Pi's projection to keep
+      // those edits and retain the source IDs for recall.
+      entries = buildSessionProjection(entriesToSummarize).entries;
     } else {
       entries = entriesToSummarize.flatMap((entry) => {
         const message = entry.type === "compaction"

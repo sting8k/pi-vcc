@@ -4,6 +4,11 @@ All notable changes to `@sting8k/pi-vcc` are documented in this file.
 
 ## [Unreleased]
 
+### Changes
+
+- **Requires Pi 1.0 or newer** — the supported Pi range is now `>=1.0.0 <2.0.0` (was `>=0.74.0`). Pi 0.x is no longer tested.
+- **`continueAfterThresholdCompact` removed** — it only did something on Pi older than 0.84.4, where pi-vcc resumed the run after an automatic compaction; newer Pi resumes on its own. The key is ignored if it is still in your config.
+
 ## [0.12.1]
 
 ### Fixes

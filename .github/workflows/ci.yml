@@ -22,8 +22,8 @@ jobs:
     timeout-minutes: 10
     strategy:
       matrix:
-        # The host bun.lock pins (0.85.1) and the newest Pi release.
-        pi: [locked, "1.4.0"]
+        # The host bun.lock pins (1.8.0) and the oldest Pi in the peer range.
+        pi: [locked, "1.0.0"]
     steps:
       # Actions pinned to commit SHAs so a retagged release cannot swap the
       # code this job runs.
@@ -43,11 +43,12 @@ jobs:
       # (verified: suite passes with both postinstalls blocked).
       - run: bun install --frozen-lockfile --ignore-scripts
 
-      # pi-codemode is pinned to the same release: Pi depends on it with a
-      # caret, and a newer pi-codemode can need a newer Pi (1.1.0 + 1.2.0 fails).
+      # Every @earendil-works package of that Pi is pinned to the same release:
+      # Pi depends on them with carets, and a newer one can need a newer Pi
+      # (pi-codemode 1.2.0 fails on Pi 1.1.0). The list is Pi 1.0.0's own.
       - if: matrix.pi != 'locked'
         run: |
-          npm install --no-save --ignore-scripts --no-audit --no-fund @earendil-works/pi-coding-agent@${{ matrix.pi }} @earendil-works/pi-codemode@${{ matrix.pi }}
+          npm install --no-save --ignore-scripts --no-audit --no-fund $(for p in pi-coding-agent pi-codemode pi-ai pi-agent-core pi-tui pi-mcp pi-telemetry chord; do echo "@earendil-works/$p@${{ matrix.pi }}"; done)
           bun -e "import { VERSION } from '@earendil-works/pi-coding-agent'; if (VERSION !== '${{ matrix.pi }}') throw new Error('Unexpected Pi host version');"
 
       - run: bun run typecheck
