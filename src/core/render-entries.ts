@@ -8,7 +8,28 @@ export interface RenderedEntry {
   role: string;
   summary: string;
   files?: string[];
+  /**
+   * Set on an extension message: it has no `#N` of its own, and `index` is the
+   * entry it came after. `expand` and `range` of that `#N` show it with the entry.
+   */
+  attached?: true;
 }
+
+/** The message form of an extension message entry, as search and expand read it. */
+export const extensionMessage = (entry: any): Message =>
+  ({ role: "custom", customType: entry.customType, content: entry.content }) as unknown as Message;
+
+/** An extension message, shown under the `#N` of the entry it came after. Empty text gives null. */
+export const renderExtensionMessage = (entry: any, after: number, full = false): RenderedEntry | null => {
+  const text = textOf(entry.content);
+  if (!text.trim()) return null;
+  return {
+    index: after,
+    role: `ext:${typeof entry.customType === "string" && entry.customType ? entry.customType : "unknown"}`,
+    summary: full ? text : clip(text, 300),
+    attached: true,
+  };
+};
 
 const toolCallParts = (content: Message["content"]): ToolCall[] => {
   if (!content || typeof content === "string") return [];

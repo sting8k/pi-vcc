@@ -1,40 +1,55 @@
 import type { Message } from "@earendil-works/pi-ai";
-import { renderMessage, type RenderedEntry } from "./render-entries";
+import { extensionMessage, renderExtensionMessage, renderMessage, type RenderedEntry } from "./render-entries";
 import { forEachJsonlLine } from "./jsonl";
-import { isCountedMessageEntry } from "./global-indices";
+import { createGlobalIndexBuilder, isExtensionMessageEntry } from "./global-indices";
 
 export interface LoadedMessages {
   rendered: RenderedEntry[];
   rawMessages: Message[];
 }
 
+/** Load extension messages too, each under the `#N` of the entry it came after. */
+export interface ExtensionMessageOptions {
+  /** `customType` values to leave out (the `skipCustomTypes` setting). */
+  skipTypes: readonly string[];
+}
+
 export const loadAllMessages = (
   sessionFile: string,
   full: boolean,
   allowedEntryIds?: Set<string>,
+  extensionMessages?: ExtensionMessageOptions,
 ): LoadedMessages => {
   const rendered: RenderedEntry[] = [];
   const rawMessages: Message[] = [];
-  let messageIndex = 0;
+  // Counting rule shared with src/core/global-indices.ts — both index
+  // spaces must agree by construction.
+  const places = createGlobalIndexBuilder();
 
   const processLine = (line: Buffer) => {
     if (line.length === 0) return;
     let entry: any;
     try { entry = JSON.parse(line.toString("utf8")); } catch { return; }
-    // Counting rule shared with src/core/global-indices.ts — both index
-    // spaces must agree by construction.
-    if (!isCountedMessageEntry(entry)) return;
+    const place = places.add(entry);
+    const onPath = !allowedEntryIds || allowedEntryIds.has(entry.id);
+
+    if (place.index === undefined) {
+      if (!extensionMessages || place.after === undefined || !onPath) return;
+      if (!isExtensionMessageEntry(entry) || extensionMessages.skipTypes.includes(entry.customType)) return;
+      const shown = renderExtensionMessage(entry, place.after, full);
+      if (!shown) return;
+      rendered.push(shown);
+      rawMessages.push(extensionMessage(entry));
+      return;
+    }
 
     // Pi >= 1.0 persists the prompt/tool loadout as `role: "system"` message
     // entries. They still occupy a `#N` index (shared counting rule) but are
     // not conversation content, so recall never renders or searches them.
-    const allowed = (!allowedEntryIds || allowedEntryIds.has(entry.id))
-      && entry.message.role !== "system";
-    if (allowed) {
-      rendered.push(renderMessage(entry.message, messageIndex, full));
+    if (onPath && entry.message.role !== "system") {
+      rendered.push(renderMessage(entry.message, place.index, full));
       rawMessages.push(entry.message);
     }
-    messageIndex++;
   };
 
   // Streamed via forEachJsonlLine: large sessions can exceed V8's maximum
