@@ -198,4 +198,26 @@ describe("extractCommits", () => {
     ] as NormalizedBlock[];
     expect(extractCommits([...hashed, ...other]).map((x) => x.hash)).toEqual(["5416801", "9999999"]);
   });
+
+  const hashOf = (text: string): string | undefined =>
+    extractCommits([
+      { kind: "tool_call", name: "bash", args: { command: 'git commit -q -m "fix: handle empty config"' } },
+      { kind: "tool_result", name: "bash", text },
+    ])[0].hash;
+
+  it("leaves a lone commit without a hash when the output only holds unrelated hex", () => {
+    expect(hashOf("log=/tmp/run-8674-83c8c2e2107b.jsonl\nrepo ready: 945952a")).toBeUndefined();
+    expect(hashOf("Could not apply 81dbfe2... fix: other\nsize 1048576")).toBeUndefined();
+    expect(hashOf("[+2 hidden: recall 6a88deea91c1]")).toBeUndefined();
+  });
+
+  it("hashes a lone commit from the output that names it", () => {
+    // The line with this commit's subject wins over an earlier hash; the subject may be cut short.
+    expect(hashOf("aaa1111 chore: older commit\nbbb2222 (HEAD -> main) fix: handle empty config")).toBe("bbb2222");
+    expect(hashOf("run 0c0ffee123\nbbb2222 fix: handle emp...")).toBe("bbb2222");
+    // git's and rtk's own lines for the commit just made.
+    expect(hashOf("[main (root-commit) bbb2222] fix: handle empty config")).toBe("bbb2222");
+    expect(hashOf("ok 1 file changed\nok bbb2222")).toBe("bbb2222");
+    expect(hashOf("ok ✓ bbb2222 fix: handle empty config")).toBe("bbb2222");
+  });
 });

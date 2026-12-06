@@ -12,9 +12,6 @@ const COMMIT_MSG_RE = /git\s+commit[^\n]*?\s-[A-Za-z]*m\s+(?:"((?:[^"\\]|\\.)*)"
 // A file path after -F cannot be read from the transcript, so it is not matched.
 const STDIN_HEREDOC_COMMIT_RE =
   /git\s+commit[^\n]*?(?:\s-[A-Za-z]*F|\s--file)(?:\s+|=)-(?=\s)[^\n]*?<<-?\s*(?:'([^']+)'|"([^"]+)"|([A-Za-z_]\w*))[^\n]*(?:\r?\n|\\n)/;
-// Match short hash from git output: "[branch hash]" or "main hash" or 7-12 hex
-const HASH_RE = /\b([0-9a-f]{7,12})\b/;
-
 const cleanMessage = (msg: string): string =>
   msg.replace(/\\"/g, '"').replace(/\\'/g, "'").trim();
 
@@ -79,30 +76,45 @@ const subjectOf = (seg: string): string => {
   return heredoc === null && /^\$\(cat\s+<</.test(message) ? "" : message;
 };
 
-/** Hash of a lone commit, from the next tool results; the first hash-looking text wins. */
-const hashFromResults = (results: string[]): string | undefined => {
+// `[branch <hash>] <subject>` (git commit), `<hash> [(refs)] <subject>` (git log --oneline) or `ok ✓ <hash> <subject>` (rtk).
+const HASH_SUBJECT_LINE_RE = /(?:\[\S+\s+([0-9a-f]{7,12})\]|^\s*(?:ok\s+(?:✓\s+)?)?([0-9a-f]{7,12})(?:\s+\([^)]*\))?)\s+(.*)/;
+
+/**
+ * Hash from an output line that names the commit's subject. With `cutShort`
+ * the line may hold only the start of the subject (`| cut -c`, a width limit).
+ */
+const hashForSubject = (results: string[], message: string, cutShort = false): string | undefined => {
   for (const text of results) {
-    // Common git commit output: `[branch <hash>] message` or `<branch> <hash>..<hash>`
-    const bracket = text.match(/\[\S+\s+([0-9a-f]{7,12})\]/);
-    if (bracket) return bracket[1];
-    const range = text.match(/\b([0-9a-f]{7,12})\.\.([0-9a-f]{7,12})\b/);
-    if (range) return range[2];
-    const plain = text.match(HASH_RE);
-    if (plain) return plain[1];
+    for (const line of text.split("\n")) {
+      const m = line.match(HASH_SUBJECT_LINE_RE);
+      if (!m) continue;
+      const shown = m[3].trim();
+      if (shown === message) return m[1] ?? m[2];
+      const start = shown.replace(/(?:\.\.\.|…)$/, "").trimEnd();
+      if (cutShort && start && message.startsWith(start)) return m[1] ?? m[2];
+    }
   }
   return undefined;
 };
 
-// `[branch <hash>] <subject>` (git commit) or `<hash> [(refs)] <subject>` (git log --oneline).
-const HASH_SUBJECT_LINE_RE = /(?:\[\S+\s+([0-9a-f]{7,12})\]|^\s*([0-9a-f]{7,12})(?:\s+\([^)]*\))?)\s+(.*)/;
+// git commit's own line: `[main <hash>]`, `[main (root-commit) <hash>]`, `[detached HEAD <hash>]`.
+const BRACKET_HASH_RE = /\[(?:detached HEAD|\S+)(?: \(root-commit\))? ([0-9a-f]{7,12})\]/;
+const HASH_RANGE_RE = /\b([0-9a-f]{7,12})\.\.([0-9a-f]{7,12})\b/;
+// A line that is only a hash (`git rev-parse --short HEAD`), or rtk's `ok <hash>`.
+const BARE_HASH_LINE_RE = /^\s*(?:ok\s+)?([0-9a-f]{7,12})\s*$/m;
 
-/** Hash of one of several commits in a command: only an output line that names that commit's subject counts. */
-const hashForSubject = (results: string[], message: string): string | undefined => {
+/**
+ * Hash of a lone commit, from the next tool results. Only output that ties a
+ * hash to the commit counts: a hex run elsewhere (a file name, an id, a
+ * number) is not taken, and the commit stays without a hash.
+ */
+const hashFromResults = (results: string[], message: string): string | undefined => {
   for (const text of results) {
-    for (const line of text.split("\n")) {
-      const m = line.match(HASH_SUBJECT_LINE_RE);
-      if (m && m[3].trim() === message) return m[1] ?? m[2];
-    }
+    const hash = hashForSubject([text], message, true)
+      ?? text.match(BRACKET_HASH_RE)?.[1]
+      ?? text.match(HASH_RANGE_RE)?.[2]
+      ?? text.match(BARE_HASH_LINE_RE)?.[1];
+    if (hash) return hash;
   }
   return undefined;
 };
@@ -134,7 +146,7 @@ export const extractCommits = (input: NormalizedBlock[]): CommitInfo[] => {
       const message = subjectOf(seg);
       if (!message) continue;
       // With several commits one output cannot be split reliably, so a hash is taken only when its line names this subject.
-      const hash = segments.length === 1 ? hashFromResults(results) : hashForSubject(results, message);
+      const hash = segments.length === 1 ? hashFromResults(results, message) : hashForSubject(results, message);
 
       // One entry per commit: the same message seen hashless (`-q` prints no hash) and hashed is one commit, keep the hashed.
       const dup = commits.find((c) => c.message === message && (!c.hash || !hash || c.hash === hash));
