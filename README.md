@@ -105,13 +105,15 @@ A section only appears when it has something to say; a session with no git commi
 | `[User Messages]` | The 15 newest user messages, as written (one line each, up to 300 characters) |
 | Brief transcript | The conversation in order, about 120 recent lines, each tool call shortened to one line with a `(#N)` ref |
 
+A tool call that makes calls of its own, such as a codemode script, is still one line, and it names the calls that ran: `* codemode: read "src/auth/session.ts", bash "bun test" (#17)`. Those calls count for the sections like any other.
+
 On the next compaction, the sections are merged with the previous summary and re-capped, and the transcript rolls forward. None of the sections depend on wording, so they work the same in every language.
 
 ## Recall
 
 Pi's default compaction drops old messages for good. `vcc_recall` reads the raw session file instead, so anything compacted away stays reachable. It searches the active conversation lineage by default; `scope:"all"` also covers edited or retried branches. Only the current session is searchable.
 
-Plain keywords work best. Multi-word queries are OR-matched and ranked, rare terms weigh more, and a regex is accepted (falling back to keywords if it matches nothing):
+Plain keywords work best. Multi-word queries are OR-matched and ranked, rare terms weigh more, and a regex is accepted (falling back to keywords if it matches nothing). Chinese, Japanese, Korean and Thai text in a query is split into smaller pieces, so the wording does not have to match exactly:
 
 ```
 vcc_recall({ query: "auth token" })                  // ranked OR search
@@ -155,7 +157,6 @@ Config lives at `pi-vcc-config.json` in Pi's agent directory (`~/.pi/agent`, or 
   "overrideDefaultCompaction": true,
   "summarizeBranches": true,
   "smartKeepTail": true,
-  "continueAfterThresholdCompact": true,
   "debug": false,
   "skipForProviders": [],
   "skipCustomTypes": [],
@@ -166,7 +167,6 @@ Config lives at `pi-vcc-config.json` in Pi's agent directory (`~/.pi/agent`, or 
 - **`overrideDefaultCompaction`** *(default `true`)*: pi-vcc handles `/pi-vcc`, `/compact` and automatic compactions. With `false` it only handles `/pi-vcc`. Existing config files keep their value.
 - **`summarizeBranches`** *(default `true`)*: pi-vcc writes the summary for the plain **Summarize** choice in `/tree`. With `false` Pi's model writes it.
 - **`smartKeepTail`** *(default `true`)*: if the `keep:1` tail is under 5k tokens, keep as many turns as fit in 25k. This is pi-vcc's own limit; Pi's `compaction.keepRecentTokens` does not change it. An explicit `keep:N` is always respected.
-- **`continueAfterThresholdCompact`** *(default `true`)*: after an automatic compaction, tell the agent to carry on instead of stopping. Only used on pi < 0.84.4; newer pi resumes on its own. `false` turns it off everywhere.
 - **`debug`** *(default `false`)*: write details of each compaction (message counts, cut, sections, token calibration) to `/tmp/pi-vcc-debug.json`.
 - **`skipForProviders`** *(default `[]`)*: providers for which pi-vcc steps aside, so another compaction extension can handle them. Compared case-insensitively with Pi's provider id (see `/model`; Grok is `xai`). Checked on every compaction; `/pi-vcc` always runs.
 - **`skipCustomTypes`** *(default `[]`)*: `customType` values of `custom_message` entries to leave out of the summary, for per-turn boilerplate other extensions inject (skill cards, guidance blocks). Exact, case-sensitive match; look for `"type":"custom_message"` in your session file to find the value. Only the summary input changes, not the cut.

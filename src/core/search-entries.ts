@@ -2,6 +2,7 @@ import type { Message, ToolCall } from "@earendil-works/pi-ai";
 import type { RenderedEntry } from "./render-entries";
 import { textOf, isContentBearing, extractToolCallText, extractToolCallArgsText, clip } from "./content";
 import { extractPaths } from "./tool-args";
+import { toolCallsOf } from "./nested-calls";
 
 export interface SearchHit extends RenderedEntry {
   /** Context snippet around the first matched term (only when query provided) */
@@ -144,6 +145,72 @@ const STOPWORDS = new Set([
   "so", "than", "too", "very", "just", "about", "it", "its", "that",
   "this", "what", "which", "who", "whom", "these", "those",
 ]);
+
+// ── Query terms for text written without spaces ──
+
+/** Han, kana (with the ー length mark) and Hangul: split into overlapping character pairs. */
+const PAIRED_CHARS = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\u30FC\\p{Script=Hangul}";
+/** Thai, Lao, Khmer, Myanmar: split into dictionary words. */
+const WORD_CHARS = "\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}\\p{Script=Myanmar}";
+const NO_SPACE_RUN = new RegExp(`[${PAIRED_CHARS}]+|[${WORD_CHARS}]+`, "gu");
+const HAS_NO_SPACE = new RegExp(`[${PAIRED_CHARS}${WORD_CHARS}]`, "u");
+const WORD_RUN_START = new RegExp(`^[${WORD_CHARS}]`, "u");
+
+const wordSegmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+
+/** Overlapping character pairs (規則数量 → 規則 則数 数量), counted in code points. */
+const charPairs = (run: string): string[] => {
+  const chars = Array.from(run);
+  if (chars.length <= 2) return [run];
+  return chars.slice(0, -1).map((c, i) => c + chars[i + 1]);
+};
+
+/** The pieces of one space-free token: its CJK runs as pairs, its Thai-like runs as words,
+ *  and what sits between them (a Latin name inside a Chinese phrase) as is. */
+const tokenPieces = (token: string): string[] => {
+  const pieces: string[] = [];
+  let last = 0;
+  for (const m of token.matchAll(NO_SPACE_RUN)) {
+    if (m.index > last) pieces.push(token.slice(last, m.index));
+    const run = m[0];
+    if (WORD_RUN_START.test(run)) {
+      for (const seg of wordSegmenter.segment(run)) {
+        if (/[\p{L}\p{N}]/u.test(seg.segment)) pieces.push(seg.segment);
+      }
+    } else {
+      pieces.push(...charPairs(run));
+    }
+    last = m.index + run.length;
+  }
+  if (last < token.length) pieces.push(token.slice(last));
+  return pieces;
+};
+
+/**
+ * Query terms. Whitespace splits words in most languages, but Chinese, Japanese and Thai
+ * write a whole phrase without spaces, so one query used to be one verbatim substring and
+ * any change of wording found nothing. A token with such text keeps the whole token (an
+ * exact phrase still scores highest) and adds its pieces, deduplicated, which BM25 ranks
+ * and the multi-term floor trims. Character pairs for Han/kana/Hangul, as Lucene's CJK
+ * bigrams do: Intl.Segmenter's dictionary splits technical words into single characters,
+ * which match almost anything. Thai-like scripts have no such pairing and get the
+ * segmenter's words. Tokens without such text are left exactly as before. (#75)
+ */
+const queryTerms = (query: string): string[] => {
+  const terms: string[] = [];
+  const seen = new Set<string>();
+  for (const token of query.split(/\s+/)) {
+    terms.push(token);
+    seen.add(token);
+    if (!HAS_NO_SPACE.test(token)) continue;
+    for (const piece of tokenPieces(token)) {
+      if (seen.has(piece)) continue;
+      seen.add(piece);
+      terms.push(piece);
+    }
+  }
+  return terms;
+};
 
 /** Remove stopwords, keep meaningful terms. */
 const filterStopwords = (terms: string[]): string[] => {
@@ -366,11 +433,10 @@ const fullText = (msg: Message): string => {
  * k0valik — a pi-vcc derivative.
  */
 export function getFileIndicators(msg: Message): { toolName: string; path: string; lineCount: number; drillable: boolean }[] {
-  if (!msg?.content || typeof msg.content === "string") return [];
   const indicators: { toolName: string; path: string; lineCount: number; drillable: boolean }[] = [];
-  for (const part of msg.content) {
-    if (!part || typeof part !== "object" || part.type !== "toolCall") continue;
-    const args = part.arguments as Record<string, unknown>;
+  // A file written from a script is recorded on the script's result entry.
+  for (const part of toolCallsOf(msg)) {
+    const args = part.arguments;
     const drillable = isContentBearing(args);
     // A multi-path edit tool: a script (`code`) edits the listed `paths`, so there is no per-file content.
     if (!drillable && !(typeof args.code === "string" && Array.isArray(args.paths))) continue;
@@ -582,7 +648,7 @@ export const searchEntriesDetailed = (
   }
 
   // Natural language / multi-word query: BM25 scoring
-  const rawTerms = rawQuery.split(/\s+/);
+  const rawTerms = queryTerms(rawQuery);
   const terms = filterStopwords(rawTerms);
   const snipRe = snippetRegex(terms);
 

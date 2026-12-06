@@ -203,7 +203,7 @@ function hookHarness(allEntries: any[] | undefined) {
     // When undefined, exercises the fail-closed path (no refs at all).
     sessionManager: allEntries === undefined ? undefined : { getEntries: () => allEntries },
   };
-  registerBeforeCompactHook(pi, "0.84.4");
+  registerBeforeCompactHook(pi);
   if (!handler) throw new Error("hook not registered");
   const invoke = (branchEntries: any[], preparation: any = {}) =>
     handler(

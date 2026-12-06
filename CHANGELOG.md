@@ -4,6 +4,26 @@ All notable changes to `@sting8k/pi-vcc` are documented in this file.
 
 ## [Unreleased]
 
+## [0.13.0]
+
+### Features
+
+- **Codemode scripts are no longer a blank line in the summary** — a script is one tool call that makes several, and its line was only `* codemode (#N)`. It now names the calls that ran, each written like a tool line of its own: `* codemode: read "src/a.ts", bash "bun test" (#N)`. They come from the record Pi keeps on the script's result, so they are the calls that ran, not the ones the script mentions. Repeated calls collapse (`web_fetch x3`) and a long list ends in `+N more`. A script that opens with `// @goal: ...` gets ` | goal: ...` on its line; pi-vcc does not ask the model to write one. With no recorded call, the line shows the first line of the script that is not a comment or an import. (#74)
+- **Calls made from a script count like direct ones** — files they read or wrote are in `[Files And Changes]`, a `git commit` in `[Commits]`, and tracked commands in `[Tracked Commands]`. When a long summary has to drop lines, a script is kept as readily as its most valuable call (an edit, a test run, a `git` or `gh` command). `vcc_recall` `mode:'touched'` lists a file a script wrote under the script's result entry, and `#N:path` returns its content. (#74)
+- **`vcc_recall` shows a script** — a codemode call was listed as `codemode(code)`. A list now shows the start of the script and `expand` all of it. The script's result entry starts with a `calls:` line: what ran, and what failed. (#74)
+
+### Changes
+
+- **Long commands are clipped in `vcc_recall` lists** — a `command=`, `query=` or `code=` longer than 300 characters is cut there and ends in `…`; one long command could fill a page of results. `expand` shows all of it. (#74)
+- **Requires Pi 1.0 or newer** — the supported Pi range is now `>=1.0.0 <2.0.0` (was `>=0.74.0`). Pi 0.x is no longer tested. (#76)
+- **`continueAfterThresholdCompact` removed** — it only did something on Pi older than 0.84.4, where pi-vcc resumed the run after an automatic compaction; newer Pi resumes on its own. The key is ignored if it is still in your config. (#76)
+
+### Fixes
+
+- **`vcc_recall` finds Chinese, Japanese, Korean and Thai text worded differently** — a query was split only on spaces, so a phrase in a language written without spaces had to appear word for word, and `自审的规则数` found nothing where the session said `自审规则共`. Such a phrase now also searches for its pieces: pairs of characters for Chinese, Japanese and Korean, dictionary words for Thai, Lao, Khmer and Burmese. The whole phrase is kept as a term too, so an exact match still weighs most. Queries in other languages search as before. (#75)
+- **`[Commits]` no longer lists a `git commit` that was only text in a heredoc** — the whole command text was searched, so a `git commit -m "..."` inside a file written with `cat > f <<EOF`, or inside a script passed to `python3 - <<EOF`, became a commit that never happened, sometimes with a hash taken from unrelated output. A heredoc body is now skipped unless the heredoc feeds a shell (`bash <<EOF`, `ssh host <<EOF`). A commit whose own heredoc message mentions `git commit -m` is one commit with its real subject; it used to be two, or one with the mentioned subject. (#71)
+- **`[Commits]` no longer pairs a commit with a hash from unrelated output** — when a command made one commit and git's own `[branch hash]` line was missing (`git commit -q`), the first run of 7 to 12 hex characters anywhere in the output became the hash: part of a file name, an id, the hash in `Could not apply 81dbfe2...`. A hash is now taken only from output that ties it to the commit: a line that names the commit's subject (`git log --oneline`, also when the line is cut short), git's `[branch hash]` line, a `a..b` range, or a line that holds only a hash. Otherwise the commit is listed without a hash.
+
 ## [0.12.1]
 
 ### Fixes

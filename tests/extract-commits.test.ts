@@ -164,6 +164,27 @@ describe("extractCommits", () => {
     expect(extractCommits(quietBlocks(cmd))).toEqual([{ hash: undefined, message: "feat: add retry to upload client" }]);
   });
 
+  it("skips a git commit that is only text in a heredoc body", () => {
+    const script = `python3 - <<'EOF'\nfixtures = ["make && git commit -m 'Example subject'"]\nEOF`;
+    expect(extractCommits(commitBlocks(script))).toEqual([]);
+    // The commit after the heredoc ran; the one in the file being written did not.
+    const file = `cat > notes.md <<EOF\nthen run: git commit -m "Docs"\nEOF\ngit commit -m "docs: add notes"`;
+    expect(extractCommits(commitBlocks(file))).toEqual([{ hash: "5416801", message: "docs: add notes" }]);
+  });
+
+  it("extracts a commit from a heredoc fed to a shell", () => {
+    const cmd = `/bin/bash <<'EOF'\ngit add -A\ngit commit -m "feat: add retry to upload client"\nEOF`;
+    expect(extractCommits(commitBlocks(cmd))).toEqual([{ hash: "5416801", message: "feat: add retry to upload client" }]);
+  });
+
+  it("reads one commit when its own heredoc message mentions git commit -m", () => {
+    const want = [{ hash: undefined, message: "feat: add retry to upload client" }];
+    const atLineStart = `git commit -q -F - <<'EOF'\nfeat: add retry to upload client\n\ngit commit -m "wip" is no longer needed\nEOF`;
+    expect(extractCommits(quietBlocks(atLineStart))).toEqual(want);
+    const midLine = `git commit -q -F - <<'EOF'\nfeat: add retry to upload client\n\nthen run git commit -m "wip"\nEOF`;
+    expect(extractCommits(quietBlocks(midLine))).toEqual(want);
+  });
+
   it("keeps one entry per commit, preferring the hashed one in either order", () => {
     const hashless = quietBlocks('git commit -q -m "fix: handle empty config"');
     const hashed = commitBlocks('git commit -m "fix: handle empty config"');
@@ -176,5 +197,27 @@ describe("extractCommits", () => {
       { kind: "tool_result", name: "bash", text: "[master 9999999] commit" },
     ] as NormalizedBlock[];
     expect(extractCommits([...hashed, ...other]).map((x) => x.hash)).toEqual(["5416801", "9999999"]);
+  });
+
+  const hashOf = (text: string): string | undefined =>
+    extractCommits([
+      { kind: "tool_call", name: "bash", args: { command: 'git commit -q -m "fix: handle empty config"' } },
+      { kind: "tool_result", name: "bash", text },
+    ])[0].hash;
+
+  it("leaves a lone commit without a hash when the output only holds unrelated hex", () => {
+    expect(hashOf("log=/tmp/run-8674-83c8c2e2107b.jsonl\nrepo ready: 945952a")).toBeUndefined();
+    expect(hashOf("Could not apply 81dbfe2... fix: other\nsize 1048576")).toBeUndefined();
+    expect(hashOf("[+2 hidden: recall 6a88deea91c1]")).toBeUndefined();
+  });
+
+  it("hashes a lone commit from the output that names it", () => {
+    // The line with this commit's subject wins over an earlier hash; the subject may be cut short.
+    expect(hashOf("aaa1111 chore: older commit\nbbb2222 (HEAD -> main) fix: handle empty config")).toBe("bbb2222");
+    expect(hashOf("run 0c0ffee123\nbbb2222 fix: handle emp...")).toBe("bbb2222");
+    // git's and rtk's own lines for the commit just made.
+    expect(hashOf("[main (root-commit) bbb2222] fix: handle empty config")).toBe("bbb2222");
+    expect(hashOf("ok 1 file changed\nok bbb2222")).toBe("bbb2222");
+    expect(hashOf("ok ✓ bbb2222 fix: handle empty config")).toBe("bbb2222");
   });
 });

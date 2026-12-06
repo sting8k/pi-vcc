@@ -5,9 +5,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { applyTailBudget, buildOwnCut, registerBeforeCompactHook } from "../src/hooks/before-compact";
 
-// Context edits/projection are host features; older supported Pi versions still
-// exercise the unchanged legacy collector in the rest of the suite.
-describe.skipIf(typeof (piCore as any).buildSessionProjection !== "function")("context-edited compaction", () => {
+describe("context-edited compaction", () => {
   let dir: string;
   let previousConfig: string | undefined;
 

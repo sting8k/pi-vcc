@@ -143,6 +143,41 @@ describe("searchEntries", () => {
   });
 });
 
+describe("searchEntries text written without spaces", () => {
+  const corpus = (texts: string[]) => ({
+    entries: texts.map((summary, index): RenderedEntry => ({ index, role: "assistant", summary })),
+    messages: texts.map((text) => ({ role: "assistant", content: [{ type: "text", text }] } as any as Message)),
+  });
+  const indices = (texts: string[], query: string) => {
+    const { entries, messages } = corpus(texts);
+    return searchEntries(entries, messages, query).map((h) => h.index);
+  };
+
+  it("finds Chinese text when the query is worded differently (#75)", () => {
+    const texts = [
+      "规则审计的结果：自审规则共 55 条，其中 12 条需要升层。",
+      "我们讨论了压缩后的召回策略和记忆整理。",
+      "今天先跑全量测试，再合并分支。",
+    ];
+    expect(indices(texts, "自审的规则数")[0]).toBe(0);
+    expect(indices(texts, "规则数量")[0]).toBe(0);
+  });
+
+  it("ranks the exact phrase above entries that hold only its pieces", () => {
+    // Entry 0 repeats every pair of 规则数量 but never the phrase itself.
+    expect(indices(["规则规则规则，数量数量数量，则数", "规则数量是多少"], "规则数量")[0]).toBe(1);
+  });
+
+  it("finds Thai text by its words", () => {
+    const texts = ["สรุปหลังการบีบอัดหายไป", "บันทึกไฟล์ตั้งค่า"];
+    expect(indices(texts, "สรุปหายไป")).toEqual([0]);
+  });
+
+  it("keeps a Latin name inside a Chinese phrase as a term", () => {
+    expect(indices(["vcc_recall returns nothing", "unrelated"], "修复vcc_recall的问题")).toEqual([0]);
+  });
+});
+
 describe("searchEntries regex safety", () => {
   const corpus = (n: number) => {
     const entries: any[] = [];

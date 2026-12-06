@@ -1,4 +1,4 @@
-import type { NormalizedBlock } from "../types";
+import type { NestedCall, NormalizedBlock } from "../types";
 import { clip } from "./content";
 import { extractPaths } from "./tool-args";
 import { collapseSkillText } from "./skill-collapse";
@@ -125,6 +125,9 @@ export const HEREDOC_OPEN_RE = /(?<![\w)])<<-?\s*["']?([A-Za-z_]\w*)["']?/;
 // combined with a `>` redirect.
 const FILEWRITER_HEREDOC_RE = /(?:^|[|&;]\s*)(?:cat|tee|dd)\b/;
 const HEREDOC_BODY_CAP = 80;
+/** One preview line, cut with an ellipsis so a cut one is not read as whole. */
+const clipPreview = (text: string, cap: number): string =>
+  text.length > cap ? text.slice(0, cap - 1) + "\u2026" : text;
 // Body lines that are pure boilerplate and make a poor preview.
 const BODY_NOISE_RE = /^(?:import\s|from\s+\S+\s+import|require\(|const\s+\w+\s*=\s*require|#|\/\/|"""|'''|"use strict"|use\s+strict|<\?php)/;
 
@@ -142,6 +145,33 @@ export const heredocCloseIndex = (lines: string[], i: number): number => {
     if (lines[j].trim() === term) return j;
   }
   return -1;
+};
+
+// A shell named on the opener line (`bash <<EOF`, `/usr/bin/ssh host <<EOF`, `cat <<EOF | sh`) runs the body as commands.
+const SHELL_ON_LINE_RE = /(?:^|[\s;&|(/])(?:bash|sh|zsh|dash|ksh|ssh)(?:\s|$)/;
+
+/**
+ * Test for "is this position of `cmd` inside a heredoc body that is data":
+ * text written to a file, a script for another program, a commit message. A
+ * command name there did not run, so extractors skip it. The body of a heredoc
+ * fed to a shell is commands, and is not data.
+ */
+export const inHeredocData = (cmd: string): ((pos: number) => boolean) => {
+  const lines = cmd.split("\n");
+  const offsets: number[] = [];
+  let at = 0;
+  for (const line of lines) {
+    offsets.push(at);
+    at += line.length + 1;
+  }
+  const ranges: [number, number][] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const close = heredocCloseIndex(lines, i);
+    if (close < 0 || SHELL_ON_LINE_RE.test(lines[i])) continue;
+    ranges.push([offsets[i + 1], offsets[close]]);
+    i = close;
+  }
+  return (pos) => ranges.some(([from, to]) => pos >= from && pos < to);
 };
 
 const stripCdPrefix = (line: string): string => line.replace(/^cd\s+\S+\s*&&\s*/, "").trim();
@@ -186,8 +216,7 @@ const compressBash = (raw: string): string => {
       if (t && !BODY_NOISE_RE.test(t)) preview = t;
     }
     if (preview) {
-      const clipped = preview.length > HEREDOC_BODY_CAP ? preview.slice(0, HEREDOC_BODY_CAP - 1) + "\u2026" : preview;
-      withoutHeredocBodies[withoutHeredocBodies.length - 1] = `${line.trim()} ${clipped}`;
+      withoutHeredocBodies[withoutHeredocBodies.length - 1] = `${line.trim()} ${clipPreview(preview, HEREDOC_BODY_CAP)}`;
     }
     i = close; // for-loop's i++ then skips past the terminator line
   }
@@ -218,22 +247,99 @@ const TOOL_SUMMARY_FIELDS: Record<string, string> = {
   Glob: "pattern", Grep: "pattern",
 };
 
-const toolOneLiner = (name: string, args: Record<string, unknown>): string => {
+/**
+ * First line of a script worth showing, picked as for a heredoc body. For a
+ * call that names no path, command or query, only a script (`code`).
+ */
+const scriptPreview = (code: string): string => {
+  for (const raw of code.split("\n")) {
+    const line = raw.trim();
+    if (line && !BODY_NOISE_RE.test(line)) return clipPreview(line, HEREDOC_BODY_CAP);
+  }
+  return "";
+};
+
+const GOAL_CAP = 120;
+const GOAL_RE = /^\/\/\s*@goal:\s*(\S.*)$/;
+
+/**
+ * `// @goal: ...` from the comment lines that open a script (Pi's
+ * `// @options:` line comes first when present). pi-vcc does not ask the
+ * model to write one; it is shown when the script has it.
+ */
+const scriptGoal = (code: string): string => {
+  for (const raw of code.split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (!line.startsWith("//")) break;
+    const goal = line.match(GOAL_RE)?.[1].trim();
+    if (goal) return clipPreview(goal, GOAL_CAP);
+  }
+  return "";
+};
+
+const toolLabel = (name: string, args: Record<string, unknown>, scriptHead = true): string => {
   const field = TOOL_SUMMARY_FIELDS[name];
   if (field && typeof args[field] === "string") {
-    return `* ${name} "${args[field] as string}"`;
+    return `${name} "${args[field] as string}"`;
   }
   const [path, ...more] = extractPaths(args);
-  if (path) return `* ${name} "${path}"${more.length ? ` +${more.length}` : ""}`;
+  if (path) return `${name} "${path}"${more.length ? ` +${more.length}` : ""}`;
   if (name === "bash" || name === "Bash") {
     const raw = (args.command ?? args.description ?? "") as string;
     const cmd = compressBash(raw);
-    return `* ${name} "${cmd}"`;
+    return `${name} "${cmd}"`;
   }
   if (typeof args.query === "string") {
-    return `* ${name} "${clip(args.query as string, 60)}"`;
+    return `${name} "${clip(args.query as string, 60)}"`;
   }
-  return `* ${name}`;
+  if (scriptHead && typeof args.code === "string") {
+    const head = scriptPreview(args.code);
+    if (head) return `${name} "${head}"`;
+  }
+  return name;
+};
+
+/** Chars of nested calls shown on one tool line: the budget of two bash lines. */
+const NESTED_CAP = 2 * BASH_CAP;
+
+/**
+ * The calls a tool made itself (a codemode script's `tools.*` calls), each
+ * labelled like a tool line of its own. Consecutive identical calls collapse;
+ * past the budget the rest is counted, not shown.
+ */
+const nestedLabels = (nested: NestedCall[]): string => {
+  const groups: { label: string; count: number }[] = [];
+  for (const n of nested) {
+    const label = toolLabel(n.name, n.args);
+    const last = groups[groups.length - 1];
+    if (last?.label === label) last.count++;
+    else groups.push({ label, count: 1 });
+  }
+  const shown: string[] = [];
+  let used = 0;
+  let hidden = 0;
+  for (const [i, g] of groups.entries()) {
+    const text = g.count > 1 ? `${g.label} x${g.count}` : g.label;
+    if (hidden === 0 && (i === 0 || used + text.length <= NESTED_CAP)) {
+      shown.push(text);
+      used += text.length + 2;
+    } else {
+      hidden += g.count;
+    }
+  }
+  if (hidden > 0) shown.push(`+${hidden} more`);
+  return shown.join(", ");
+};
+
+const toolOneLiner = (b: Extract<NormalizedBlock, { kind: "tool_call" }>): string => {
+  const calls = b.nested?.length ? nestedLabels(b.nested) : "";
+  const goal = typeof b.args.code === "string" ? scriptGoal(b.args.code) : "";
+  // The script's head stands in only when nothing better says what it did.
+  let line = `* ${toolLabel(b.name, b.args, !calls && !goal)}`;
+  if (calls) line += `: ${calls}`;
+  if (goal) line += ` | goal: ${goal}`;
+  return line;
 };
 
 export interface BriefLine {
@@ -310,7 +416,7 @@ export const buildBriefSections = (blocks: NormalizedBlock[]): BriefLine[] => {
         // Skip malformed tool calls from streaming providers (empty name / fragmented args).
         if (!b.name || b.name.trim() === "") break;
         const ref = b.sourceIndex != null ? ` (#${b.sourceIndex})` : "";
-        const summary = toolOneLiner(b.name, b.args) + ref;
+        const summary = toolOneLiner(b) + ref;
         push("[assistant]", summary);
         break;
       }

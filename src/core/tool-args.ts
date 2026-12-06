@@ -16,10 +16,23 @@ export const extractPaths = (args: Record<string, unknown>): string[] => {
     : [];
 };
 
-export const summarizeToolArgs = (args: Record<string, unknown>): string => {
+/** Chars of a command, query or script shown per call in recall lists; `expand` shows all of it. */
+export const TOOL_ARG_CHARS = 300;
+
+const TEXT_ARG_KEYS = ["command", "query", "code"] as const;
+
+/**
+ * A tool call's arguments on one recall line: its path, else its command,
+ * query or script (`code`), else only the argument names. A text clipped for
+ * a list ends in an ellipsis, so a cut command is not read as the whole one.
+ */
+export const summarizeToolArgs = (args: Record<string, unknown>, full = false): string => {
   const [path, ...more] = extractPaths(args);
   if (path) return `path=${path}${more.length ? ` +${more.length}` : ""}`;
-  if (typeof args.command === "string") return `command=${args.command}`;
-  if (typeof args.query === "string") return `query=${args.query}`;
+  for (const key of TEXT_ARG_KEYS) {
+    const value = args[key];
+    if (typeof value !== "string") continue;
+    return `${key}=${full || value.length <= TOOL_ARG_CHARS ? value : `${value.slice(0, TOOL_ARG_CHARS)}\u2026`}`;
+  }
   return Object.keys(args).join(", ");
 };
