@@ -1,4 +1,5 @@
 import type { NormalizedBlock } from "../types";
+import { inHeredocData } from "../core/brief";
 import { withNestedCalls } from "../core/nested-calls";
 
 interface CommitInfo {
@@ -6,7 +7,7 @@ interface CommitInfo {
   message: string;
 }
 
-const COMMIT_MSG_RE = /git\s+commit[^\n]*?\s-[A-Za-z]*m\s+(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|\$?'((?:[^'\\]|\\.)*)')/;
+const COMMIT_MSG_RE = /git\s+commit[^\n]*?\s-[A-Za-z]*m\s+(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|\$?'((?:[^'\\]|\\.)*)')/g;
 // `-F -` / `--file=-` reads the message from stdin; the heredoc feeding it sits on the same command.
 // A file path after -F cannot be read from the transcript, so it is not matched.
 const STDIN_HEREDOC_COMMIT_RE =
@@ -55,7 +56,10 @@ const subjectFromStdinHeredoc = (cmd: string): string | null => {
 const COMMIT_START_RE = /\bgit\s+commit\b/g;
 const commitSegments = (cmd: string): string[] => {
   const starts: number[] = [];
+  // A `git commit` written in a heredoc body is text, not a command that ran.
+  const isData = inHeredocData(cmd);
   for (const m of cmd.matchAll(COMMIT_START_RE)) {
+    if (isData(m.index!)) continue;
     if (starts.length === 0 || /(?:^|[;&|(\n])\s*$/.test(cmd.slice(0, m.index))) starts.push(m.index!);
   }
   return starts.map((at, k) => cmd.slice(at, starts[k + 1]));
@@ -63,7 +67,9 @@ const commitSegments = (cmd: string): string[] => {
 
 /** Subject of the one `git commit ...` in `seg`, or "" when it cannot be read. */
 const subjectOf = (seg: string): string => {
-  const m = seg.match(COMMIT_MSG_RE);
+  // A `-m` in the body of this commit's own heredoc is message text, not its flag.
+  const isData = inHeredocData(seg);
+  const m = [...seg.matchAll(COMMIT_MSG_RE)].find((x) => !isData(x.index!));
   if (!m) return subjectFromStdinHeredoc(seg) ?? "";
   // First -m is `"$(cat <<DELIM ...`: COMMIT_MSG_RE only sees `$(cat <<...`, so read the heredoc body.
   const heredoc = m[1] !== undefined && /^\$\(cat\s+<</.test(m[1])

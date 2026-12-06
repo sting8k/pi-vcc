@@ -147,6 +147,33 @@ export const heredocCloseIndex = (lines: string[], i: number): number => {
   return -1;
 };
 
+// A shell named on the opener line (`bash <<EOF`, `/usr/bin/ssh host <<EOF`, `cat <<EOF | sh`) runs the body as commands.
+const SHELL_ON_LINE_RE = /(?:^|[\s;&|(/])(?:bash|sh|zsh|dash|ksh|ssh)(?:\s|$)/;
+
+/**
+ * Test for "is this position of `cmd` inside a heredoc body that is data":
+ * text written to a file, a script for another program, a commit message. A
+ * command name there did not run, so extractors skip it. The body of a heredoc
+ * fed to a shell is commands, and is not data.
+ */
+export const inHeredocData = (cmd: string): ((pos: number) => boolean) => {
+  const lines = cmd.split("\n");
+  const offsets: number[] = [];
+  let at = 0;
+  for (const line of lines) {
+    offsets.push(at);
+    at += line.length + 1;
+  }
+  const ranges: [number, number][] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const close = heredocCloseIndex(lines, i);
+    if (close < 0 || SHELL_ON_LINE_RE.test(lines[i])) continue;
+    ranges.push([offsets[i + 1], offsets[close]]);
+    i = close;
+  }
+  return (pos) => ranges.some(([from, to]) => pos >= from && pos < to);
+};
+
 const stripCdPrefix = (line: string): string => line.replace(/^cd\s+\S+\s*&&\s*/, "").trim();
 const stripPipeTail = (line: string): string => {
   let c = line;

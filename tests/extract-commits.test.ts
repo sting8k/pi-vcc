@@ -164,6 +164,27 @@ describe("extractCommits", () => {
     expect(extractCommits(quietBlocks(cmd))).toEqual([{ hash: undefined, message: "feat: add retry to upload client" }]);
   });
 
+  it("skips a git commit that is only text in a heredoc body", () => {
+    const script = `python3 - <<'EOF'\nfixtures = ["make && git commit -m 'Example subject'"]\nEOF`;
+    expect(extractCommits(commitBlocks(script))).toEqual([]);
+    // The commit after the heredoc ran; the one in the file being written did not.
+    const file = `cat > notes.md <<EOF\nthen run: git commit -m "Docs"\nEOF\ngit commit -m "docs: add notes"`;
+    expect(extractCommits(commitBlocks(file))).toEqual([{ hash: "5416801", message: "docs: add notes" }]);
+  });
+
+  it("extracts a commit from a heredoc fed to a shell", () => {
+    const cmd = `/bin/bash <<'EOF'\ngit add -A\ngit commit -m "feat: add retry to upload client"\nEOF`;
+    expect(extractCommits(commitBlocks(cmd))).toEqual([{ hash: "5416801", message: "feat: add retry to upload client" }]);
+  });
+
+  it("reads one commit when its own heredoc message mentions git commit -m", () => {
+    const want = [{ hash: undefined, message: "feat: add retry to upload client" }];
+    const atLineStart = `git commit -q -F - <<'EOF'\nfeat: add retry to upload client\n\ngit commit -m "wip" is no longer needed\nEOF`;
+    expect(extractCommits(quietBlocks(atLineStart))).toEqual(want);
+    const midLine = `git commit -q -F - <<'EOF'\nfeat: add retry to upload client\n\nthen run git commit -m "wip"\nEOF`;
+    expect(extractCommits(quietBlocks(midLine))).toEqual(want);
+  });
+
   it("keeps one entry per commit, preferring the hashed one in either order", () => {
     const hashless = quietBlocks('git commit -q -m "fix: handle empty config"');
     const hashed = commitBlocks('git commit -m "fix: handle empty config"');

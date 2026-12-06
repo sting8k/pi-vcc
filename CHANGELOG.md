@@ -21,6 +21,7 @@ All notable changes to `@sting8k/pi-vcc` are documented in this file.
 ### Fixes
 
 - **`vcc_recall` finds Chinese, Japanese, Korean and Thai text worded differently** — a query was split only on spaces, so a phrase in a language written without spaces had to appear word for word, and `自审的规则数` found nothing where the session said `自审规则共`. Such a phrase now also searches for its pieces: pairs of characters for Chinese, Japanese and Korean, dictionary words for Thai, Lao, Khmer and Burmese. The whole phrase is kept as a term too, so an exact match still weighs most. Queries in other languages search as before. (#75)
+- **`[Commits]` no longer lists a `git commit` that was only text in a heredoc** — the whole command text was searched, so a `git commit -m "..."` inside a file written with `cat > f <<EOF`, or inside a script passed to `python3 - <<EOF`, became a commit that never happened, sometimes with a hash taken from unrelated output. A heredoc body is now skipped unless the heredoc feeds a shell (`bash <<EOF`, `ssh host <<EOF`). A commit whose own heredoc message mentions `git commit -m` is one commit with its real subject; it used to be two, or one with the mentioned subject. (#71)
 
 ## [0.12.1]
 
