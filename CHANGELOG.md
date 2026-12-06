@@ -9,6 +9,10 @@ All notable changes to `@sting8k/pi-vcc` are documented in this file.
 - **Requires Pi 1.0 or newer** — the supported Pi range is now `>=1.0.0 <2.0.0` (was `>=0.74.0`). Pi 0.x is no longer tested.
 - **`continueAfterThresholdCompact` removed** — it only did something on Pi older than 0.84.4, where pi-vcc resumed the run after an automatic compaction; newer Pi resumes on its own. The key is ignored if it is still in your config.
 
+### Fixes
+
+- **`vcc_recall` finds Chinese, Japanese, Korean and Thai text worded differently** — a query was split only on spaces, so a phrase in a language written without spaces had to appear word for word, and `自审的规则数` found nothing where the session said `自审规则共`. Such a phrase now also searches for its pieces: pairs of characters for Chinese, Japanese and Korean, dictionary words for Thai, Lao, Khmer and Burmese. The whole phrase is kept as a term too, so an exact match still weighs most. Queries in other languages search as before. (#75)
+
 ## [0.12.1]
 
 ### Fixes

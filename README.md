@@ -111,7 +111,7 @@ On the next compaction, the sections are merged with the previous summary and re
 
 Pi's default compaction drops old messages for good. `vcc_recall` reads the raw session file instead, so anything compacted away stays reachable. It searches the active conversation lineage by default; `scope:"all"` also covers edited or retried branches. Only the current session is searchable.
 
-Plain keywords work best. Multi-word queries are OR-matched and ranked, rare terms weigh more, and a regex is accepted (falling back to keywords if it matches nothing):
+Plain keywords work best. Multi-word queries are OR-matched and ranked, rare terms weigh more, and a regex is accepted (falling back to keywords if it matches nothing). Chinese, Japanese, Korean and Thai text in a query is split into smaller pieces, so the wording does not have to match exactly:
 
 ```
 vcc_recall({ query: "auth token" })                  // ranked OR search
