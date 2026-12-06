@@ -1,9 +1,42 @@
 import type { SessionMessageEntry } from "@earendil-works/pi-coding-agent";
-import type { NormalizedBlock } from "../types";
+import type { NestedCall, NormalizedBlock } from "../types";
 import { textOf } from "./content";
+import { nestedCallsOf } from "./nested-calls";
 import { sanitize } from "./sanitize";
 
-const normalizeOne = (msg: SessionMessageEntry["message"], msgIndex: number | undefined): NormalizedBlock[] => {
+type AgentMessage = SessionMessageEntry["message"];
+
+/**
+ * Nested calls per tool call part. Pi records them on the call's result
+ * message, which sits before the next assistant message; past it, a reused
+ * id (after an interrupted call) belongs to a later call.
+ */
+const nestedByCallPart = (messages: AgentMessage[]): Map<unknown, NestedCall[]> => {
+  const byPart = new Map<unknown, NestedCall[]>();
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i];
+    if (msg.role !== "assistant" || !Array.isArray(msg.content)) continue;
+    const open = new Map<string, unknown>();
+    for (const part of msg.content) {
+      if (part.type === "toolCall" && typeof part.id === "string") open.set(part.id, part);
+    }
+    for (let j = i + 1; j < messages.length && open.size > 0; j++) {
+      const res = messages[j];
+      if (res.role === "assistant") break;
+      if (res.role !== "toolResult" || !open.has(res.toolCallId)) continue;
+      const nested = nestedCallsOf(res);
+      if (nested.length > 0) byPart.set(open.get(res.toolCallId), nested);
+      open.delete(res.toolCallId);
+    }
+  }
+  return byPart;
+};
+
+const normalizeOne = (
+  msg: AgentMessage,
+  msgIndex: number | undefined,
+  nestedByPart: Map<unknown, NestedCall[]>,
+): NormalizedBlock[] => {
   if (msg.role === "user") {
     const blocks: NormalizedBlock[] = [];
     const text = sanitize(textOf(msg.content));
@@ -46,11 +79,13 @@ const normalizeOne = (msg: SessionMessageEntry["message"], msgIndex: number | un
       if (part.type === "text") {
         blocks.push({ kind: "assistant", text: sanitize(part.text), sourceIndex: msgIndex });
       } else if (part.type === "toolCall") {
+        const nested = nestedByPart.get(part);
         blocks.push({
           kind: "tool_call",
           name: part.name,
           args: part.arguments,
           sourceIndex: msgIndex,
+          ...(nested ? { nested } : {}),
         });
       }
     }
@@ -71,7 +106,9 @@ const normalizeOne = (msg: SessionMessageEntry["message"], msgIndex: number | un
 export const normalize = (
   messages: SessionMessageEntry["message"][],
   sourceIndices?: Array<number | undefined>,
-): NormalizedBlock[] =>
-  messages.flatMap((msg, i) => normalizeOne(msg, sourceIndices ? sourceIndices[i] : i));
+): NormalizedBlock[] => {
+  const nestedByPart = nestedByCallPart(messages);
+  return messages.flatMap((msg, i) => normalizeOne(msg, sourceIndices ? sourceIndices[i] : i, nestedByPart));
+};
 
 

@@ -105,6 +105,8 @@ A section only appears when it has something to say; a session with no git commi
 | `[User Messages]` | The 15 newest user messages, as written (one line each, up to 300 characters) |
 | Brief transcript | The conversation in order, about 120 recent lines, each tool call shortened to one line with a `(#N)` ref |
 
+A tool call that makes calls of its own, such as a codemode script, is still one line, and it names the calls that ran: `* codemode: read "src/auth/session.ts", bash "bun test" (#17)`. Those calls count for the sections like any other.
+
 On the next compaction, the sections are merged with the previous summary and re-capped, and the transcript rolls forward. None of the sections depend on wording, so they work the same in every language.
 
 ## Recall

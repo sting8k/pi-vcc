@@ -1,5 +1,6 @@
 import type { FileOps, NormalizedBlock } from "../types";
 import { extractPaths } from "../core/tool-args";
+import { withNestedCalls } from "../core/nested-calls";
 
 interface FileActivity {
   read: Set<string>;
@@ -65,7 +66,7 @@ export const extractFiles = (
     created: new Set(fileOps?.createdFiles ?? []),
   };
 
-  for (const b of blocks) {
+  for (const b of withNestedCalls(blocks)) {
     if (b.kind !== "tool_call") continue;
     for (const p of extractPaths(b.args)) {
       if (matches(FILE_READ_TOOLS, b.name)) act.read.add(p);

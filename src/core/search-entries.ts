@@ -2,6 +2,7 @@ import type { Message, ToolCall } from "@earendil-works/pi-ai";
 import type { RenderedEntry } from "./render-entries";
 import { textOf, isContentBearing, extractToolCallText, extractToolCallArgsText, clip } from "./content";
 import { extractPaths } from "./tool-args";
+import { toolCallsOf } from "./nested-calls";
 
 export interface SearchHit extends RenderedEntry {
   /** Context snippet around the first matched term (only when query provided) */
@@ -432,11 +433,10 @@ const fullText = (msg: Message): string => {
  * k0valik — a pi-vcc derivative.
  */
 export function getFileIndicators(msg: Message): { toolName: string; path: string; lineCount: number; drillable: boolean }[] {
-  if (!msg?.content || typeof msg.content === "string") return [];
   const indicators: { toolName: string; path: string; lineCount: number; drillable: boolean }[] = [];
-  for (const part of msg.content) {
-    if (!part || typeof part !== "object" || part.type !== "toolCall") continue;
-    const args = part.arguments as Record<string, unknown>;
+  // A file written from a script is recorded on the script's result entry.
+  for (const part of toolCallsOf(msg)) {
+    const args = part.arguments;
     const drillable = isContentBearing(args);
     // A multi-path edit tool: a script (`code`) edits the listed `paths`, so there is no per-file content.
     if (!drillable && !(typeof args.code === "string" && Array.isArray(args.paths))) continue;

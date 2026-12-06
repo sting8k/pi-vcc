@@ -1,4 +1,5 @@
 import type { NormalizedBlock } from "../types";
+import { withNestedCalls } from "../core/nested-calls";
 
 interface CommitInfo {
   hash?: string;
@@ -104,8 +105,11 @@ const hashForSubject = (results: string[], message: string): string | undefined 
  * Extract git commits from bash tool calls (`git commit -m "..."`) and pair
  * with hash from the immediately following tool_result.
  */
-export const extractCommits = (blocks: NormalizedBlock[]): CommitInfo[] => {
+export const extractCommits = (input: NormalizedBlock[]): CommitInfo[] => {
   const commits: CommitInfo[] = [];
+  // A commit made from a script (a nested bash call) counts too. Its own
+  // output is not recorded; the hash is found only if the script printed it.
+  const blocks = withNestedCalls(input);
 
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
