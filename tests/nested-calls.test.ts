@@ -5,6 +5,7 @@ import { join } from "path";
 import { compile } from "../src/core/summarize";
 import { compileBrief } from "../src/core/brief";
 import { normalize } from "../src/core/normalize";
+import { rankBriefBlocks, selectRankedBriefBlocks } from "../src/core/rank";
 import { extractCommits } from "../src/extract/commits";
 import { extractTrackedCommands } from "../src/extract/tracked-commands";
 import { renderMessage } from "../src/core/render-entries";
@@ -89,6 +90,19 @@ describe("summary: calls made from a script", () => {
   it("falls back to the script's first real line when no call was recorded", () => {
     const out = compileBrief([script(`// @options: {"timeout_ms": 60000}\n\n${SCRIPT}`)]);
     expect(out).toContain('* codemode "const files = ["src/a.ts", "src/b.ts"];" (#7)');
+  });
+
+  it("ranks a script by its most valuable call, so a tight summary keeps it as it would keep that call", () => {
+    const blocks: NormalizedBlock[] = [
+      script("// edits a file", [{ name: "read", args: { path: "src/a.ts" } }, { name: "edit", args: { path: "src/a.ts" } }]),
+      script("// fetches a page", [{ name: "web_fetch", args: { url: "https://example.com" } }]),
+      { kind: "tool_call", name: "web_fetch", args: { url: "https://example.com/2" } },
+    ];
+    const [editing, fetching] = rankBriefBlocks(blocks, { fileOps: { modifiedFiles: ["src/a.ts"] } });
+    expect(editing.reasons).toEqual(["recency", "edit-tool", "hook-modified-file"]);
+    expect(fetching.reasons).toEqual(["recency", "tool-call"]);
+    // Room for one block: the oldest wins, because it holds the edit.
+    expect(selectRankedBriefBlocks(blocks, { maxBlocks: 1, preserveRecentBlocks: 0 })).toEqual([blocks[0]]);
   });
 
   it("counts a nested bash call for commits and tracked commands", () => {

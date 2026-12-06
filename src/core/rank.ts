@@ -99,6 +99,31 @@ const add = (ranked: RankedBlock, points: number, reason: string) => {
   ranked.reasons.push(reason);
 };
 
+type Points = Array<[points: number, reason: string]>;
+
+const sumPoints = (points: Points): number => points.reduce((sum, [n]) => sum + n, 0);
+
+/** What a tool call is worth for what it does: its kind, its command, the files it names. */
+const toolCallPoints = (
+  name: string,
+  args: Record<string, unknown>,
+  modifiedFiles: Set<string>,
+  readFiles: Set<string>,
+): Points => {
+  const points: Points = [];
+  const command = /^bash$/i.test(name) && typeof args.command === "string" ? args.command : undefined;
+  if (EDIT_TOOL_RE.test(name)) points.push([34, "edit-tool"]);
+  else if (command && TEST_COMMAND_RE.test(command)) points.push([26, "test-command"]);
+  else if (READ_TOOL_RE.test(name)) points.push([6, "read-tool"]);
+  else points.push([12, "tool-call"]);
+  if (command && WORKFLOW_COMMAND_RE.test(command)) points.push([14, "workflow-command"]);
+  if (command && isTrivialOnlyBash(command)) points.push([-TRIVIAL_BASH_PENALTY, "trivial-bash"]);
+  const path = extractPath(args);
+  if (path && modifiedFiles.has(path)) points.push([18, "hook-modified-file"]);
+  if (path && readFiles.has(path)) points.push([6, "hook-read-file"]);
+  return points;
+};
+
 const scoreBlock = (
   block: NormalizedBlock,
   index: number,
@@ -115,13 +140,14 @@ const scoreBlock = (
   if (block.kind === "tool_result") add(ranked, 1, "tool-result-low-value");
 
   if (block.kind === "tool_call") {
-    const command = bashCommandFromBlock(block);
-    if (EDIT_TOOL_RE.test(block.name)) add(ranked, 34, "edit-tool");
-    else if (command && TEST_COMMAND_RE.test(command)) add(ranked, 26, "test-command");
-    else if (READ_TOOL_RE.test(block.name)) add(ranked, 6, "read-tool");
-    else add(ranked, 12, "tool-call");
-    if (command && WORKFLOW_COMMAND_RE.test(command)) add(ranked, 14, "workflow-command");
-    if (command && isTrivialOnlyBash(command)) add(ranked, -TRIVIAL_BASH_PENALTY, "trivial-bash");
+    // A call that made calls of its own (a codemode script) is worth the most
+    // valuable of them: a script that edits a file ranks like the edit.
+    let best = toolCallPoints(block.name, block.args, modifiedFiles, readFiles);
+    for (const nested of block.nested ?? []) {
+      const points = toolCallPoints(nested.name, nested.args, modifiedFiles, readFiles);
+      if (sumPoints(points) > sumPoints(best)) best = points;
+    }
+    for (const [points, reason] of best) add(ranked, points, reason);
   }
 
   if (block.kind === "bash") {
@@ -136,7 +162,8 @@ const scoreBlock = (
     }
   }
 
-  const path = pathFromBlock(block);
+  // A tool call's file is counted with the call, above.
+  const path = block.kind === "tool_call" ? undefined : pathFromBlock(block);
   if (path) {
     if (modifiedFiles.has(path)) add(ranked, 18, "hook-modified-file");
     if (readFiles.has(path)) add(ranked, 6, "hook-read-file");
