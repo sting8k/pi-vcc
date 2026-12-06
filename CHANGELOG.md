@@ -4,6 +4,8 @@ All notable changes to `@sting8k/pi-vcc` are documented in this file.
 
 ## [Unreleased]
 
+## [0.13.0]
+
 ### Features
 
 - **Codemode scripts are no longer a blank line in the summary** — a script is one tool call that makes several, and its line was only `* codemode (#N)`. It now names the calls that ran, each written like a tool line of its own: `* codemode: read "src/a.ts", bash "bun test" (#N)`. They come from the record Pi keeps on the script's result, so they are the calls that ran, not the ones the script mentions. Repeated calls collapse (`web_fetch x3`) and a long list ends in `+N more`. A script that opens with `// @goal: ...` gets ` | goal: ...` on its line; pi-vcc does not ask the model to write one. With no recorded call, the line shows the first line of the script that is not a comment or an import. (#74)
@@ -12,9 +14,9 @@ All notable changes to `@sting8k/pi-vcc` are documented in this file.
 
 ### Changes
 
-- **Long commands are clipped in `vcc_recall` lists** — a `command=`, `query=` or `code=` longer than 300 characters is cut there and ends in `…`; one long command could fill a page of results. `expand` shows all of it.
-- **Requires Pi 1.0 or newer** — the supported Pi range is now `>=1.0.0 <2.0.0` (was `>=0.74.0`). Pi 0.x is no longer tested.
-- **`continueAfterThresholdCompact` removed** — it only did something on Pi older than 0.84.4, where pi-vcc resumed the run after an automatic compaction; newer Pi resumes on its own. The key is ignored if it is still in your config.
+- **Long commands are clipped in `vcc_recall` lists** — a `command=`, `query=` or `code=` longer than 300 characters is cut there and ends in `…`; one long command could fill a page of results. `expand` shows all of it. (#74)
+- **Requires Pi 1.0 or newer** — the supported Pi range is now `>=1.0.0 <2.0.0` (was `>=0.74.0`). Pi 0.x is no longer tested. (#76)
+- **`continueAfterThresholdCompact` removed** — it only did something on Pi older than 0.84.4, where pi-vcc resumed the run after an automatic compaction; newer Pi resumes on its own. The key is ignored if it is still in your config. (#76)
 
 ### Fixes
 
