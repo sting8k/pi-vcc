@@ -193,17 +193,18 @@ const toolCallIds = (msg: Message | undefined): string[] =>
  * Full text of the requested entries. An expanded tool call brings its tool
  * results along (matched by toolCallId, clipped to PAIRED_RESULT_CHARS), so
  * the agent does not have to know the result sits at a later #N. An entry also
- * brings the extension messages that came after it: they have no #N of their
- * own, so this is the only way to read one in full. Entries off the current
- * path are served from the whole session and named in a note.
+ * brings the extension messages shown under its #N, in reading order: they
+ * have no #N of their own, so this is the only way to read one in full.
+ * Entries off the current path are served from the whole session and named in
+ * a note.
  */
 const runExpand = (indices: number[], view: RecallView): string => {
   const pools = view.scope === "all" ? [view] : [view, view.widen()];
   const lookup = (i: number) => {
     for (const v of pools) {
       const { rendered, rawMessages } = v.load(true);
-      // The entry itself: the extension messages under the same #N come after it.
-      const pos = rendered.findIndex((m) => m.index === i);
+      // The entry itself, not an extension message shown under the same #N.
+      const pos = rendered.findIndex((m) => m.index === i && !m.attached);
       if (pos >= 0) return { entry: rendered[pos], raw: rawMessages[pos], v, pos };
     }
     return undefined;
@@ -218,9 +219,11 @@ const runExpand = (indices: number[], view: RecallView): string => {
   const out: SearchHit[] = [];
   for (const { hit } of found) {
     const { entry, raw, v, pos } = hit!;
+    const { rendered, rawMessages } = v.load(true);
+    const under = rendered.flatMap((m, j) => (m.attached && m.index === entry.index ? [j] : []));
+    out.push(...under.filter((j) => j < pos).map((j) => rendered[j]));
     out.push(entry);
     const ids = new Set(toolCallIds(raw));
-    const { rendered, rawMessages } = v.load(true);
     for (let j = pos + 1; j < rendered.length && ids.size > 0; j++) {
       const r = rawMessages[j] as any;
       // A call's results come before the next assistant message; past it, a
@@ -235,7 +238,7 @@ const runExpand = (indices: number[], view: RecallView): string => {
         : res.summary;
       out.push({ ...res, summary });
     }
-    out.push(...rendered.filter((m) => m.attached && m.index === entry.index));
+    out.push(...under.filter((j) => j > pos).map((j) => rendered[j]));
   }
 
   const header = `Expanded ${indices.map((i) => `#${i}`).join(", ")}`;

@@ -8,7 +8,10 @@ export interface LoadedMessages {
   rawMessages: Message[];
 }
 
-/** Load extension messages too, each under the `#N` of the entry it came after. */
+/**
+ * Load extension messages too, each under the `#N` of the entry it came after
+ * (or of the first entry after it, when nothing shown comes before).
+ */
 export interface ExtensionMessageOptions {
   /** `customType` values to leave out (the `skipCustomTypes` setting). */
   skipTypes: readonly string[];
@@ -25,6 +28,16 @@ export const loadAllMessages = (
   // Counting rule shared with src/core/global-indices.ts — both index
   // spaces must agree by construction.
   const places = createGlobalIndexBuilder();
+  // Extension messages with no shown entry before them, by id, until the
+  // first shown entry after them is read.
+  const waiting = new Map<string, any>();
+
+  const pushExtensionMessage = (entry: any, index: number) => {
+    const shown = renderExtensionMessage(entry, index, full);
+    if (!shown) return;
+    rendered.push(shown);
+    rawMessages.push(extensionMessage(entry));
+  };
 
   const processLine = (line: Buffer) => {
     if (line.length === 0) return;
@@ -34,13 +47,20 @@ export const loadAllMessages = (
     const onPath = !allowedEntryIds || allowedEntryIds.has(entry.id);
 
     if (place.index === undefined) {
-      if (!extensionMessages || place.after === undefined || !onPath) return;
+      if (!extensionMessages || !onPath) return;
       if (!isExtensionMessageEntry(entry) || extensionMessages.skipTypes.includes(entry.customType)) return;
-      const shown = renderExtensionMessage(entry, place.after, full);
-      if (!shown) return;
-      rendered.push(shown);
-      rawMessages.push(extensionMessage(entry));
+      if (place.after !== undefined) pushExtensionMessage(entry, place.after);
+      else if (typeof entry.id === "string") waiting.set(entry.id, entry);
       return;
+    }
+
+    // In reading order: they come before the entry they are reached through,
+    // also when that entry is on another branch and is not shown here.
+    for (const id of place.before ?? []) {
+      const held = waiting.get(id);
+      if (!held) continue;
+      waiting.delete(id);
+      pushExtensionMessage(held, place.index);
     }
 
     // Pi >= 1.0 persists the prompt/tool loadout as `role: "system"` message

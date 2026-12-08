@@ -25,7 +25,9 @@ export const RECALL_COMMAND_TYPE = "vcc-recall";
  * A message an extension added with `sendMessage` (a background job result, a
  * relayed chat message). The model read it, but it is not counted: counting it
  * would move the `#N` of every later entry and break the refs in summaries
- * already written. It is reached through the entry it came after instead.
+ * already written. It is reached through the entry it came after instead, or,
+ * when no shown entry comes before it (a handoff note that opens a session),
+ * through the first one after it.
  *
  * The output of `/pi-vcc-recall` is left out, as the recall tool's own result
  * is left out of search: recall results would match the next search for the
@@ -44,6 +46,12 @@ export interface EntryPlace {
    * parents, not file order, keeps it on the same conversation path.
    */
   after?: number;
+  /**
+   * On a counted entry recall shows: ids of the extension messages that had no
+   * shown entry before them and are reached through this one. The first such
+   * entry in the file takes them, so a later branch never changes their `#N`.
+   */
+  before?: string[];
 }
 
 /**
@@ -60,6 +68,10 @@ export const createGlobalIndexBuilder = () => {
   // Every entry id → the `#N` recall shows at or before it on its path.
   const shownAt = new Map<string, number>();
   const seen = new Set<string>();
+  // Extension messages with no shown entry before them, by the id of the last
+  // entry on their path so far; `placed` once a shown entry took them.
+  const waiting = new Map<string, string[]>();
+  const placed = new Set<string>();
   let messageIndex = 0;
 
   const usableId = (entry: any): string | undefined =>
@@ -80,21 +92,44 @@ export const createGlobalIndexBuilder = () => {
     if (index !== undefined) shownAt.set(id, index);
   };
 
+  const wait = (id: string | undefined, repeated: boolean, ids: string[]) => {
+    if (!id) return;
+    // A repeated id cannot be followed: nothing waits behind it.
+    if (repeated) waiting.delete(id);
+    else if (ids.length > 0) waiting.set(id, ids);
+  };
+
   return {
     add(entry: any): EntryPlace {
       const id = usableId(entry);
-      const parentAt = typeof entry?.parentId === "string" ? shownAt.get(entry.parentId) : undefined;
+      const parentId = typeof entry?.parentId === "string" ? entry.parentId : undefined;
+      const parentAt = parentId === undefined ? undefined : shownAt.get(parentId);
+      const carried = (parentId === undefined ? undefined : waiting.get(parentId)) ?? [];
+      const repeated = id !== undefined && seen.has(id);
       if (!isCountedMessageEntry(entry)) {
         setShownAt(id, parentAt);
-        if (id && parentAt !== undefined && isExtensionMessageEntry(entry)) setRef(id, parentAt);
-        return { after: parentAt };
+        const own = id && isExtensionMessageEntry(entry) ? id : undefined;
+        if (parentAt !== undefined) {
+          if (own) setRef(own, parentAt);
+          return { after: parentAt };
+        }
+        if (own && repeated) { byId.delete(own); ambiguous.add(own); }
+        wait(id, repeated, own ? [...carried, own] : carried);
+        return {};
       }
       const index = messageIndex++;
       if (id) setRef(id, index);
       // A system entry is counted but recall never shows it, so nothing is
       // reached through it.
-      setShownAt(id, entry.message.role === "system" ? parentAt : index);
-      return { index };
+      if (entry.message.role === "system") {
+        setShownAt(id, parentAt);
+        if (parentAt === undefined) wait(id, repeated, carried);
+        return { index };
+      }
+      setShownAt(id, index);
+      const before = carried.filter((x) => !placed.has(x) && !ambiguous.has(x));
+      for (const x of before) { placed.add(x); setRef(x, index); }
+      return before.length > 0 ? { index, before } : { index };
     },
     map: () => byId,
   };
@@ -104,7 +139,7 @@ export const createGlobalIndexBuilder = () => {
  * Map session entry ids to the `#N` that reaches them: for a counted message
  * entry its own index (position among counted entries in array order, which
  * matches session-file order), for an extension message the entry it came
- * after.
+ * after, or the first one after it when nothing shown comes before.
  */
 export const buildGlobalIndexById = (entries: readonly any[]): Map<string, number> => {
   const b = createGlobalIndexBuilder();

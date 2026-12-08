@@ -26,7 +26,7 @@ Pi depends on its own packages with carets, so pinning only `pi-coding-agent` pu
 - `src/hooks/before-compact.ts`: the compaction hook: which messages are live, where to cut, smart keep-tail.
 - `src/core/`: summary pipeline (`normalize` → `filter-noise` → `build-sections` → `brief`/`rank` → `format`, driven by `summarize.ts`), recall (`recall-request.ts` parses the call, `recall-run.ts` runs it, `search-entries.ts` ranks), settings.
 - `src/core/nested-calls.ts`: the calls a tool made itself (a codemode script's `tools.*` calls), read from Pi's `nestedCalls` record on its result. Summary sections and recall treat them like direct calls; read tool calls through this module so they are not missed.
-- `src/core/global-indices.ts`: the one counting rule for `#N`. A message an extension added (`custom_message`) is not counted; recall and summaries reach it through the `#N` of the entry it came after, found by its `parentId` chain.
+- `src/core/global-indices.ts`: the one counting rule for `#N`. A message an extension added (`custom_message`) is not counted; recall and summaries reach it through the `#N` of the entry it came after, found by its `parentId` chain. One with no shown entry before it (a handoff note that opens a session) takes the first shown entry after it.
 - `src/extract/`: one module per summary section (user messages, files, commits, tracked commands).
 - `src/commands/`, `src/tools/recall.ts`: `/pi-vcc`, `/pi-vcc-recall` and the `vcc_recall` tool.
 

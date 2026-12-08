@@ -86,24 +86,44 @@ describe("buildGlobalIndexById", () => {
     expect(map.has("k1")).toBe(false);
   });
 
+  // With no shown entry before it (it opens the session), its ref is the first
+  // shown entry after it on its path; the first branch written keeps it.
+  test("maps an extension message with nothing shown before it to the first entry after it", () => {
+    const entries = [
+      { id: "k0", parentId: null, type: "model_change" },
+      { id: "x1", parentId: "k0", type: "custom_message", customType: "handoff" },
+      { id: "s1", parentId: "x1", type: "message", message: { role: "system" } },
+      { id: "x2", parentId: "s1", type: "custom_message", customType: "job-done" },
+      { id: "m1", parentId: "x2", type: "message", message: { role: "user" } },
+      { id: "m2", parentId: "m1", type: "message", message: { role: "assistant" } },
+      { id: "m1b", parentId: "x2", type: "message", message: { role: "user" } },
+      { id: "x3", parentId: "m1b", type: "custom_message", customType: "job-done" },
+    ];
+    const map = buildGlobalIndexById(entries);
+    expect(map.get("x1")).toBe(1);
+    expect(map.get("x2")).toBe(1);
+    expect(map.get("m1b")).toBe(3);
+    expect(map.get("x3")).toBe(3);
+  });
+
   test("gives an extension message no ref when recall would not show it", () => {
     const entries = [
-      { id: "s1", parentId: null, type: "message", message: { role: "system" } },
-      { id: "x1", parentId: "s1", type: "custom_message", customType: "job-done" },
-      { id: "m1", parentId: "x1", type: "message", message: { role: "user" } },
+      { id: "m1", parentId: null, type: "message", message: { role: "user" } },
       { id: "x2", parentId: "m1", type: "custom_message", customType: "vcc-recall" },
       { id: "x3", type: "custom_message", customType: "job-done" },
       { id: "x4", parentId: "gone", type: "custom_message", customType: "job-done" },
+      { id: "s1", parentId: null, type: "message", message: { role: "system" } },
+      { id: "x1", parentId: "s1", type: "custom_message", customType: "job-done" },
     ];
     const map = buildGlobalIndexById(entries);
-    // After a system entry only, which recall never shows.
-    expect(map.has("x1")).toBe(false);
     // The output of /pi-vcc-recall.
     expect(map.has("x2")).toBe(false);
-    // No parent, or a parent that is not in the session.
+    // No shown entry before it or after it: no parent, a parent that is not
+    // in the session, a system entry only (recall never shows one).
     expect(map.has("x3")).toBe(false);
     expect(map.has("x4")).toBe(false);
-    expect(map.get("m1")).toBe(1);
+    expect(map.has("x1")).toBe(false);
+    expect(map.get("m1")).toBe(0);
   });
 
   test("does not follow a repeated id to an entry it came after", () => {
@@ -113,6 +133,18 @@ describe("buildGlobalIndexById", () => {
       { id: "x1", parentId: "m1", type: "custom_message", customType: "job-done" },
     ];
     expect(buildGlobalIndexById(entries).has("x1")).toBe(false);
+  });
+
+  test("does not follow a repeated id to an entry after it", () => {
+    const entries = [
+      { id: "x1", parentId: null, type: "custom_message", customType: "handoff" },
+      { id: "k1", parentId: "x1", type: "model_change" },
+      { id: "k1", parentId: "x1", type: "model_change" },
+      { id: "m1", parentId: "k1", type: "message", message: { role: "user" } },
+    ];
+    const map = buildGlobalIndexById(entries);
+    expect(map.has("x1")).toBe(false);
+    expect(map.get("m1")).toBe(0);
   });
 
   test("drops duplicate ids fail-closed but still advances positions", () => {
@@ -334,7 +366,7 @@ describe("before-compact hook emits session-global refs", () => {
     expect(summary).not.toContain('* edit "beta.txt" (#2)');
   });
 
-  test("custom_message with no entry before it on its path renders no ref", () => {
+  test("custom_message with no entry before or after it on its path renders no ref", () => {
     const all = [
       msgEntry("m1", userMsg("Do the beta thing")),
       customEntry("cm1", "injected per-turn guidance block"),

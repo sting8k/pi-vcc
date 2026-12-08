@@ -133,7 +133,7 @@ vcc_recall({ query: "#1253:auth.ts" })               // a file's content from #1
 
 Each call does one of these. `page` and `scope` work with all of them, and a param the call cannot use is named in the output instead of dropped silently. One result is capped at 50 KB; a clipped one starts with a warning.
 
-A message an extension added to the session (a background job result, a relayed chat message) is searchable too. It has no `#N` of its own, so the numbers of the entries around it never change: a result marked `[ext:<type>]` carries the `#N` of the entry it came after, and `expand` or `range` of that entry shows both.
+A message an extension added to the session (a background job result, a relayed chat message) is searchable too. It has no `#N` of its own, so the numbers of the entries around it never change: a result marked `[ext:<type>]` carries the `#N` of the entry it came after, and `expand` or `range` of that entry shows both. A message that opens a session (a handoff note) carries the `#N` of the first entry after it.
 
 The same search as a slash command, with results shown in the chat and passed to the agent:
 

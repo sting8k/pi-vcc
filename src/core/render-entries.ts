@@ -10,7 +10,8 @@ export interface RenderedEntry {
   files?: string[];
   /**
    * Set on an extension message: it has no `#N` of its own, and `index` is the
-   * entry it came after. `expand` and `range` of that `#N` show it with the entry.
+   * entry it came after (the first entry after it, when nothing shown comes
+   * before). `expand` and `range` of that `#N` show it with the entry.
    */
   attached?: true;
 }
@@ -19,12 +20,12 @@ export interface RenderedEntry {
 export const extensionMessage = (entry: any): Message =>
   ({ role: "custom", customType: entry.customType, content: entry.content }) as unknown as Message;
 
-/** An extension message, shown under the `#N` of the entry it came after. Empty text gives null. */
-export const renderExtensionMessage = (entry: any, after: number, full = false): RenderedEntry | null => {
+/** An extension message, shown under the `#N` of another entry (`index`). Empty text gives null. */
+export const renderExtensionMessage = (entry: any, index: number, full = false): RenderedEntry | null => {
   const text = textOf(entry.content);
   if (!text.trim()) return null;
   return {
-    index: after,
+    index,
     role: `ext:${typeof entry.customType === "string" && entry.customType ? entry.customType : "unknown"}`,
     summary: full ? text : clip(text, 300),
     attached: true,

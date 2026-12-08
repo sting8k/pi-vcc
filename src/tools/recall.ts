@@ -38,8 +38,8 @@ export const registerRecallTool = (pi: ExtensionAPI) => {
       "",
       "#N is the number shown in summary refs like (#12) and in recall results.",
       "A result marked [ext:<type>] is a message an extension added (a background job",
-      "result, a relayed chat message). Its #N is the entry it came after; expand: [N]",
-      "shows that entry and the message.",
+      "result, a relayed chat message). It has no #N of its own and is shown under a",
+      "neighbouring entry's; expand: [N] shows that entry and the message.",
       "Only the current session is searchable. One result is capped at 50 KB.",
     ].join("\n"),
     promptSnippet:
