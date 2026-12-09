@@ -3,6 +3,9 @@ import { mkdtempSync, writeFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { registerRecallTool } from "../src/tools/recall";
+import { isolateConfig } from "./fixtures";
+
+isolateConfig();
 
 const makeSession = () => {
   const dir = mkdtempSync(join(tmpdir(), "pi-vcc-recall-scope-"));

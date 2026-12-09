@@ -1,6 +1,9 @@
 import { describe, it, expect } from "bun:test";
 import { parseToolRequest } from "../src/core/recall-request";
 import { ignoredNote } from "../src/core/recall-run";
+import { isolateConfig } from "./fixtures";
+
+isolateConfig();
 
 describe("parseToolRequest", () => {
   it("does not report filler defaults as ignored", () => {

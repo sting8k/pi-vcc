@@ -280,20 +280,25 @@ interface BM25Context {
   matched: Term[][];
 }
 
-/** Precompute IDF and avgDl across all docs. */
-const buildBM25Context = (docs: string[], docLens: number[], terms: Term[], checkBudget: () => void): BM25Context => {
-  const n = docs.length;
+/**
+ * Precompute IDF and avgDl. Only the docs with `inStats` set count toward them:
+ * extension messages are scored against the statistics of the counted entries,
+ * so adding them to a session leaves the score of every other entry, and so
+ * their order, exactly as it was.
+ */
+const buildBM25Context = (docs: string[], docLens: number[], inStats: boolean[], terms: Term[], checkBudget: () => void): BM25Context => {
   const df = new Map<string, number>();
   const matched: Term[][] = [];
+  let n = 0;
   let totalLen = 0;
 
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < docs.length; i++) {
     checkBudget();
-    totalLen += docLens[i];
+    if (inStats[i]) { n++; totalLen += docLens[i]; }
     const here: Term[] = [];
     for (const t of terms) {
       if (t.re.test(docs[i])) {
-        df.set(t.term, (df.get(t.term) ?? 0) + 1);
+        if (inStats[i]) df.set(t.term, (df.get(t.term) ?? 0) + 1);
         here.push(t);
       }
     }
@@ -664,7 +669,7 @@ export const searchEntriesDetailed = (
 
   const compiled = compileTerms(terms);
   const docLens = docs.map(wordCount);
-  const ctx = buildBM25Context(docs, docLens, compiled, checkBudget);
+  const ctx = buildBM25Context(docs, docLens, entries.map((e) => !e.attached), compiled, checkBudget);
 
   const scored: Array<{ hit: SearchHit; score: number }> = [];
   for (let i = 0; i < entries.length; i++) {

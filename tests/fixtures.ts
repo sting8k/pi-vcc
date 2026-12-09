@@ -1,4 +1,28 @@
+import { afterAll, beforeAll } from "bun:test";
+import { mkdtempSync, rmSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
 import type { Message } from "@earendil-works/pi-ai";
+
+/**
+ * For a test file whose code reads pi-vcc settings without setting any: point
+ * the config path at an empty temp dir, so the defaults apply and the user's
+ * own config is never read.
+ */
+export const isolateConfig = (): void => {
+  let dir: string;
+  let previous: string | undefined;
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "pi-vcc-config-"));
+    previous = process.env.PI_VCC_CONFIG_PATH;
+    process.env.PI_VCC_CONFIG_PATH = join(dir, "pi-vcc-config.json");
+  });
+  afterAll(() => {
+    if (previous === undefined) delete process.env.PI_VCC_CONFIG_PATH;
+    else process.env.PI_VCC_CONFIG_PATH = previous;
+    rmSync(dir, { recursive: true, force: true });
+  });
+};
 
 const ts = Date.now();
 const assistBase = {

@@ -4,6 +4,12 @@ All notable changes to `@sting8k/pi-vcc` are documented in this file.
 
 ## [Unreleased]
 
+## [0.13.1]
+
+### Features
+
+- **`vcc_recall` reaches messages added by extensions** — a background job result, a relayed chat message or any other `custom_message` showed in the summary but not in recall: a search for its text found nothing, and its line in the summary had no `(#N)` to follow. Such a message is now shown under the `#N` of the entry it came after, marked `[ext:<type>]`; one that opens a session (a handoff note) is shown under the first entry after it. Search finds it, `expand` and `range` of that entry show it, and its line in the summary carries that `(#N)`. It gets no number of its own, so no existing `#N` moves. Types listed in `skipCustomTypes` are left out of recall as they are left out of the summary; list the types other extensions add on every turn (skill hints, memory blocks), or they show up in search results. (#77)
+
 ## [0.13.0]
 
 ### Features

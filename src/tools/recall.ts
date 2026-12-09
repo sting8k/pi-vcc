@@ -2,6 +2,7 @@ import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { normalizeToolParams, parseToolRequest } from "../core/recall-request";
 import { invalidExpandIndices, openRecallView, runRecall, type RecallPagingHints } from "../core/recall-run";
+import { loadSettings } from "../core/settings";
 
 export { invalidExpandIndices };
 
@@ -36,6 +37,9 @@ export const registerRecallTool = (pi: ExtensionAPI) => {
       "  reads edited or retried branches.",
       "",
       "#N is the number shown in summary refs like (#12) and in recall results.",
+      "A result marked [ext:<type>] is a message an extension added (a background job",
+      "result, a relayed chat message). It has no #N of its own and is shown under a",
+      "neighbouring entry's; expand: [N] shows that entry and the message.",
       "Only the current session is searchable. One result is capped at 50 KB.",
     ].join("\n"),
     promptSnippet:
@@ -83,7 +87,7 @@ export const registerRecallTool = (pi: ExtensionAPI) => {
         };
       }
       const request = parseToolRequest(params);
-      const view = openRecallView(sessionFile, request.scope, ctx.sessionManager);
+      const view = openRecallView(sessionFile, request.scope, ctx.sessionManager, loadSettings().skipCustomTypes);
       const text = runRecall(request, view, TOOL_PAGING_HINTS);
       return { content: [{ type: "text", text }], details: undefined };
     },

@@ -11,7 +11,9 @@ import { extractTrackedCommands } from "../src/extract/tracked-commands";
 import { renderMessage } from "../src/core/render-entries";
 import { registerRecallTool } from "../src/tools/recall";
 import type { NestedCall, NormalizedBlock } from "../src/types";
-import { assistantText, userMsg } from "./fixtures";
+import { assistantText, userMsg, isolateConfig } from "./fixtures";
+
+isolateConfig();
 
 // A codemode call: the model writes a script, the script calls tools. Pi
 // records the calls that ran as `nestedCalls` on the script's result message.

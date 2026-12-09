@@ -4,6 +4,9 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { registerRecallTool } from "../src/tools/recall";
 import { buildGlobalIndexById } from "../src/core/global-indices";
+import { isolateConfig } from "./fixtures";
+
+isolateConfig();
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });

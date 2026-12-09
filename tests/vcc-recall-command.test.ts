@@ -3,6 +3,9 @@ import { mkdtempSync, writeFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { registerVccRecallCommand } from "../src/commands/vcc-recall";
+import { isolateConfig } from "./fixtures";
+
+isolateConfig();
 
 // ── Helpers (mirrors tests/recall-quality.test.ts, adapted for the command's
 //    sendMessage-based API instead of the tool's return-value API) ─────────

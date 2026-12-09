@@ -6,6 +6,9 @@ import { registerRecallTool } from "../src/tools/recall";
 import { parseDrillDown } from "../src/core/drill-down";
 import { formatTouchedOutput, TOUCHED_PAGE_SIZE } from "../src/core/format-recall";
 import type { TouchedFile } from "../src/core/search-entries";
+import { isolateConfig } from "./fixtures";
+
+isolateConfig();
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 

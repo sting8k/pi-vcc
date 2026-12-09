@@ -68,6 +68,85 @@ describe("buildGlobalIndexById", () => {
     expect(map.has("x1")).toBe(false);
   });
 
+  // #77: an extension message is not counted, so later indices never move.
+  // Its ref is the entry it came after, found through parentId.
+  test("maps an extension message to the entry it came after", () => {
+    const entries = [
+      { id: "m1", parentId: null, type: "message", message: { role: "user" } },
+      { id: "m2", parentId: "m1", type: "message", message: { role: "assistant" } },
+      { id: "x1", parentId: "m2", type: "custom_message", customType: "job-done" },
+      { id: "k1", parentId: "x1", type: "compaction", firstKeptEntryId: "m2" },
+      { id: "x2", parentId: "k1", type: "custom_message", customType: "job-done" },
+      { id: "m3", parentId: "x2", type: "message", message: { role: "user" } },
+    ];
+    const map = buildGlobalIndexById(entries);
+    expect(map.get("x1")).toBe(1);
+    expect(map.get("x2")).toBe(1);
+    expect(map.get("m3")).toBe(2);
+    expect(map.has("k1")).toBe(false);
+  });
+
+  // With no shown entry before it (it opens the session), its ref is the first
+  // shown entry after it on its path; the first branch written keeps it.
+  test("maps an extension message with nothing shown before it to the first entry after it", () => {
+    const entries = [
+      { id: "k0", parentId: null, type: "model_change" },
+      { id: "x1", parentId: "k0", type: "custom_message", customType: "handoff" },
+      { id: "s1", parentId: "x1", type: "message", message: { role: "system" } },
+      { id: "x2", parentId: "s1", type: "custom_message", customType: "job-done" },
+      { id: "m1", parentId: "x2", type: "message", message: { role: "user" } },
+      { id: "m2", parentId: "m1", type: "message", message: { role: "assistant" } },
+      { id: "m1b", parentId: "x2", type: "message", message: { role: "user" } },
+      { id: "x3", parentId: "m1b", type: "custom_message", customType: "job-done" },
+    ];
+    const map = buildGlobalIndexById(entries);
+    expect(map.get("x1")).toBe(1);
+    expect(map.get("x2")).toBe(1);
+    expect(map.get("m1b")).toBe(3);
+    expect(map.get("x3")).toBe(3);
+  });
+
+  test("gives an extension message no ref when recall would not show it", () => {
+    const entries = [
+      { id: "m1", parentId: null, type: "message", message: { role: "user" } },
+      { id: "x2", parentId: "m1", type: "custom_message", customType: "vcc-recall" },
+      { id: "x3", type: "custom_message", customType: "job-done" },
+      { id: "x4", parentId: "gone", type: "custom_message", customType: "job-done" },
+      { id: "s1", parentId: null, type: "message", message: { role: "system" } },
+      { id: "x1", parentId: "s1", type: "custom_message", customType: "job-done" },
+    ];
+    const map = buildGlobalIndexById(entries);
+    // The output of /pi-vcc-recall.
+    expect(map.has("x2")).toBe(false);
+    // No shown entry before it or after it: no parent, a parent that is not
+    // in the session, a system entry only (recall never shows one).
+    expect(map.has("x3")).toBe(false);
+    expect(map.has("x4")).toBe(false);
+    expect(map.has("x1")).toBe(false);
+    expect(map.get("m1")).toBe(0);
+  });
+
+  test("does not follow a repeated id to an entry it came after", () => {
+    const entries = [
+      { id: "m1", parentId: null, type: "message", message: { role: "user" } },
+      { id: "m1", parentId: null, type: "message", message: { role: "assistant" } },
+      { id: "x1", parentId: "m1", type: "custom_message", customType: "job-done" },
+    ];
+    expect(buildGlobalIndexById(entries).has("x1")).toBe(false);
+  });
+
+  test("does not follow a repeated id to an entry after it", () => {
+    const entries = [
+      { id: "x1", parentId: null, type: "custom_message", customType: "handoff" },
+      { id: "k1", parentId: "x1", type: "model_change" },
+      { id: "k1", parentId: "x1", type: "model_change" },
+      { id: "m1", parentId: "k1", type: "message", message: { role: "user" } },
+    ];
+    const map = buildGlobalIndexById(entries);
+    expect(map.has("x1")).toBe(false);
+    expect(map.get("m1")).toBe(0);
+  });
+
   test("drops duplicate ids fail-closed but still advances positions", () => {
     const entries = [
       { id: "a", type: "message", message: { role: "user" } },
@@ -265,7 +344,29 @@ describe("before-compact hook emits session-global refs", () => {
     expect(result.compaction.summary).not.toContain('* edit "active.txt" (#1)');
   });
 
-  test("custom_message in the live window renders no ref; later lines stay global", () => {
+  test("custom_message in the live window gets the ref of the entry it came after; later lines stay global", () => {
+    const all = [
+      { ...msgEntry("m1", userMsg("Do the beta thing")), parentId: null },
+      { ...customEntry("cm1", "background job 41 finished"), parentId: "m1" },
+      { ...msgEntry("m2", betaEdit), parentId: "cm1" },
+      { ...msgEntry("m3", toolResult("edit", "done")), parentId: "m2" },
+    ];
+    const { invoke } = hookHarness(all);
+    const result = invoke(all);
+    expect(result.compaction).toBeDefined();
+    const summary: string = result.compaction.summary;
+    // The custom message is not a counted entry: its line carries the ref of
+    // m1, which recall expands together with it (#77), and the edit after it
+    // keeps its true global index.
+    const injectedLine = summary.split("\n").find((l) => l.includes("background job 41 finished"));
+    expect(injectedLine).toBe("background job 41 finished (#0)");
+    // Global: m1=0, m2(edit)=1. Legacy positional would emit (#2) because the
+    // converted custom message occupied window slot 1.
+    expect(summary).toContain('* edit "beta.txt" (#1)');
+    expect(summary).not.toContain('* edit "beta.txt" (#2)');
+  });
+
+  test("custom_message with no entry before or after it on its path renders no ref", () => {
     const all = [
       msgEntry("m1", userMsg("Do the beta thing")),
       customEntry("cm1", "injected per-turn guidance block"),
@@ -273,18 +374,11 @@ describe("before-compact hook emits session-global refs", () => {
       msgEntry("m3", toolResult("edit", "done")),
     ];
     const { invoke } = hookHarness(all);
-    const result = invoke(all);
-    expect(result.compaction).toBeDefined();
-    const summary: string = result.compaction.summary;
-    // The injected custom message is not a counted message entry — its line
-    // must carry no ref, and the edit after it keeps its true global index.
+    const summary: string = invoke(all).compaction.summary;
     const injectedLine = summary.split("\n").find((l) => l.includes("injected per-turn guidance"));
     expect(injectedLine).toBeDefined();
     expect(injectedLine!).not.toContain("(#");
-    // Global: m1=0, m2(edit)=1. Legacy positional would emit (#2) because the
-    // converted custom message occupied window slot 1.
     expect(summary).toContain('* edit "beta.txt" (#1)');
-    expect(summary).not.toContain('* edit "beta.txt" (#2)');
   });
 
   test("a user-run !cmd is one line with its own global ref", () => {
