@@ -17,6 +17,9 @@ export interface ExtensionMessageOptions {
   skipTypes: readonly string[];
 }
 
+const isExcludedFromContext = (message: any): boolean =>
+  message.role === "bashExecution" && Boolean(message.excludeFromContext);
+
 export const loadAllMessages = (
   sessionFile: string,
   full: boolean,
@@ -64,9 +67,11 @@ export const loadAllMessages = (
     }
 
     // Pi >= 1.0 persists the prompt/tool loadout as `role: "system"` message
-    // entries. They still occupy a `#N` index (shared counting rule) but are
-    // not conversation content, so recall never renders or searches them.
-    if (onPath && entry.message.role !== "system") {
+    // entries, and a `!!` shell command as a bashExecution message with
+    // excludeFromContext set, which Pi never sends to the model. Both still
+    // occupy a `#N` index (shared counting rule), but recall never renders or
+    // searches them.
+    if (onPath && entry.message.role !== "system" && !isExcludedFromContext(entry.message)) {
       rendered.push(renderMessage(entry.message, place.index, full));
       rawMessages.push(entry.message);
     }
