@@ -1,7 +1,7 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { extensionMessage, renderExtensionMessage, renderMessage, type RenderedEntry } from "./render-entries";
 import { forEachJsonlLine } from "./jsonl";
-import { createGlobalIndexBuilder, isExtensionMessageEntry } from "./global-indices";
+import { createGlobalIndexBuilder, isExtensionMessageEntry, isHiddenFromRecall } from "./global-indices";
 
 export interface LoadedMessages {
   rendered: RenderedEntry[];
@@ -16,9 +16,6 @@ export interface ExtensionMessageOptions {
   /** `customType` values to leave out (the `skipCustomTypes` setting). */
   skipTypes: readonly string[];
 }
-
-const isExcludedFromContext = (message: any): boolean =>
-  message.role === "bashExecution" && Boolean(message.excludeFromContext);
 
 export const loadAllMessages = (
   sessionFile: string,
@@ -66,12 +63,9 @@ export const loadAllMessages = (
       pushExtensionMessage(held, place.index);
     }
 
-    // Pi >= 1.0 persists the prompt/tool loadout as `role: "system"` message
-    // entries, and a `!!` shell command as a bashExecution message with
-    // excludeFromContext set, which Pi never sends to the model. Both still
-    // occupy a `#N` index (shared counting rule), but recall never renders or
-    // searches them.
-    if (onPath && entry.message.role !== "system" && !isExcludedFromContext(entry.message)) {
+    // A hidden entry still occupies a `#N` index (shared counting rule), but
+    // recall never renders or searches it.
+    if (onPath && !isHiddenFromRecall(entry.message)) {
       rendered.push(renderMessage(entry.message, place.index, full));
       rawMessages.push(entry.message);
     }

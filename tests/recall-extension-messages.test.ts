@@ -250,6 +250,23 @@ describe("an extension message with no shown entry before it", () => {
     expect(expanded.match(/\[ext:handoff\]/g)).toHaveLength(1);
   });
 
+  it("is not reached through a !! command, which recall does not show", async () => {
+    const hidden = (id: string, parentId: string) =>
+      ({ type: "message", id, parentId, message: { role: "bashExecution", command: "ls", output: "x", exitCode: 0, excludeFromContext: true } });
+    const entries = [
+      ext("c1", null, "handoff", "handoff note 9931"),
+      hidden("b1", "c1"),
+      msg("m1", "b1", "user", "Hello."),
+      hidden("b2", "m1"),
+      ext("c2", "b2", "job-done", "warmup 4477 finished"),
+      msg("m2", "c2", "assistant", "Hi."),
+    ];
+    const expanded = await recall(entries, { expand: [1] });
+    expect(inOrder(expanded, "#1 [ext:handoff] handoff note 9931", "#1 [user] Hello.", "#1 [ext:job-done] warmup 4477 finished")).toBe(true);
+    const refs = buildGlobalIndexById(entries);
+    expect(["c1", "m1", "c2", "m2"].map((id) => refs.get(id))).toEqual([1, 1, 1, 3]);
+  });
+
   it("stays out when no shown entry comes after it either", async () => {
     const entries = [
       msg("m1", null, "user", "Hello."),

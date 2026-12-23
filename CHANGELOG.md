@@ -6,7 +6,7 @@ All notable changes to `@sting8k/pi-vcc` are documented in this file.
 
 ### Fixes
 
-- **`vcc_recall` no longer shows `!!` commands** — Pi runs a `!!` shell command without sending it or its output to the model, but recall read it from the session file like any other message, so a search for its output found it and `range` and `expand` showed it. Recall now leaves it out, as compaction already did. It keeps its `#N`, so no other number moves.
+- **`vcc_recall` no longer shows `!!` commands** — Pi runs a `!!` shell command without sending it or its output to the model, but recall read it from the session file like any other message, so a search for its output found it and `range` and `expand` showed it. Recall now leaves it out, as compaction already did. It keeps its `#N`, so the number of every other entry stays. An extension message next to a `!!` command is now reached through the nearest entry recall does show; a ref to it in an older summary can point at the hidden command.
 
 ## [0.13.1]
 

@@ -18,6 +18,14 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 export const isCountedMessageEntry = (entry: any): boolean =>
   entry?.type === "message" && entry.message != null;
 
+/**
+ * A counted message recall never shows: the prompt/tool loadout Pi >= 1.0
+ * persists as `role: "system"`, and a `!!` shell command, which Pi never sends
+ * to the model. It keeps its `#N`, but nothing is reached through it.
+ */
+export const isHiddenFromRecall = (message: any): boolean =>
+  message.role === "system" || (message.role === "bashExecution" && Boolean(message.excludeFromContext));
+
 /** `customType` of the message `/pi-vcc-recall` posts. */
 export const RECALL_COMMAND_TYPE = "vcc-recall";
 
@@ -119,9 +127,7 @@ export const createGlobalIndexBuilder = () => {
       }
       const index = messageIndex++;
       if (id) setRef(id, index);
-      // A system entry is counted but recall never shows it, so nothing is
-      // reached through it.
-      if (entry.message.role === "system") {
+      if (isHiddenFromRecall(entry.message)) {
         setShownAt(id, parentAt);
         if (parentAt === undefined) wait(id, repeated, carried);
         return { index };
