@@ -4,6 +4,11 @@ All notable changes to `@sting8k/pi-vcc` are documented in this file.
 
 ## [Unreleased]
 
+### Fixes
+
+- **`[Commits]` gives a commit its own hash** — when the agent made several `bash` calls in one message, a commit could get a hash another call printed, such as the previous commit's from `git rev-parse`. The hash now comes only from the result of the call that made the commit. For a commit made from a script that made other calls too, it comes only from a line of the script's output that shows the commit's subject. `git commit`'s own line is preferred to a log that shows an older commit, and a range such as `1a2b3c4..5d6e7f8` counts only when `git push` printed it, not `git diff`, a merge or a fetch.
+- **Failed calls no longer show as finished work** — `[Commits]` listed a `git commit` whose call failed, and `[Files And Changes]` a file that only failed `edit`, `write` or `read` calls named. Both are left out now. A commit made before a later command in the call failed (`git commit ... && git push`) stays when the output shows its subject next to a hash (`[main 1a2b3c4] subject`, `git log --oneline`), and a file stays when another call did change or read it. A call still running when its script ended counts as failed.
+
 ## [0.13.1]
 
 ### Features

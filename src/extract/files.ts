@@ -67,7 +67,7 @@ export const extractFiles = (
   };
 
   for (const b of withNestedCalls(blocks)) {
-    if (b.kind !== "tool_call") continue;
+    if (b.kind !== "tool_call" || b.result?.isError) continue;
     for (const p of extractPaths(b.args)) {
       if (matches(FILE_READ_TOOLS, b.name)) act.read.add(p);
       if (matches(FILE_WRITE_TOOLS, b.name)) act.modified.add(p);
