@@ -75,6 +75,12 @@ describe("[Commits] of a failed call", () => {
     expect(failed(`${COMMIT} && git push`, "ok ✓ def4567 add orders")).toEqual(["- def4567: add orders"]);
   });
 
+  it("keeps a commit whose subject the output marks as cut, unless too little of it is left", () => {
+    const long = "git commit -qm 'add orders and invoices to the monthly CSV export' && git log --oneline -1 && git push";
+    expect(failed(long, "def4567 add orders and invoices to the monthly CSV...")).toEqual(["- def4567: add orders and invoices to the monthly CSV export"]);
+    expect(failed(long, "abc1234 add orders...")).toEqual([]);
+  });
+
   it("keeps only the commits the output names, one per line", () => {
     const both = "git commit -m 'add orders' && git commit -m 'add' && git push";
     expect(failed(both, "[main def4567] add orders\n[main 0123abc] add")).toEqual(["- def4567: add orders", "- 0123abc: add"]);
@@ -246,6 +252,11 @@ describe("which output line is a commit's", () => {
     expect(bash("git commit -qm 'add orders' && git log -1 --format='%H %s' && git log -1 --oneline", "ee70492496099293e7a4dd0324cac613907cd028 add orders\nee70492 add orders"))
       .toEqual(["- ee70492: add orders"]);
     expect(bash("git commit -qm 'add orders' && git log -1 --oneline | head -c 11", "ee70492 add")).toEqual(["- ee70492: add orders"]);
+  });
+
+  it("takes no other hash when the commit's own line shows one it cannot use", () => {
+    expect(bash("git rev-parse --short HEAD; git commit -qm 'add orders'; git log -1 --format='%H %s'", "abc1234\nee70492496099293e7a4dd0324cac613907cd028 add orders"))
+      .toEqual(["- add orders"]);
   });
 
   it("reads each commit's hash from JSON the script printed", () => {

@@ -98,6 +98,8 @@ const JSON_STRING_END_RE = /(?<!\\)"\s*(?:[,}\]]|$)/;
 // JSON a script printed on one line holds the output of several calls.
 const jsonStrings = (line: string): string[] => (/^\s*[[{]*\s*"/.test(line) ? line.split(/(?<!\\)"\s*,\s*(?=")/) : [line]);
 const CUT_MARK_RE = /(?:\.\.\.|…)$/;
+// How much of a cut subject must be left to tell, in a failed call, that the commit was made: subjects of different commits often start alike.
+const MIN_CUT_SUBJECT = 40;
 
 const isShort = (hash: string): boolean => hash.length >= 7 && hash.length <= 12;
 
@@ -144,12 +146,12 @@ const commitsNamedIn = (output: string) => {
         (l) => (showsRefs ? l.afterAnyRefs : l.afterRefs).includes(wanted),
       );
     },
-    /** By the start of the subject, on a line marked as cut or, with `unmarked`, on any. */
-    cutShort(subject: string, unmarked: boolean) {
+    /** By the start of the subject, at least `min` long, on a line marked as cut or, with `unmarked`, on any. */
+    cutShort(subject: string, unmarked: boolean, min = 1) {
       const wanted = comparable(subject);
       return take((l) => [...l.subjects, ...l.afterRefs].some((s) => {
         const start = s.replace(CUT_MARK_RE, "").trimEnd();
-        return start !== "" && (unmarked || start !== s) && wanted.startsWith(start);
+        return start.length >= min && (unmarked || start !== s) && wanted.startsWith(start);
       }));
     },
   };
@@ -199,12 +201,14 @@ export const extractCommits = (input: NormalizedBlock[]): CommitInfo[] => {
       const subject = subjectOf(seg);
       if (!subject?.message) continue;
       const { message, full } = subject;
-      const shown = named.exact(full, SHOWS_REFS_RE.test(seg));
+      const shown = named.exact(full, SHOWS_REFS_RE.test(seg))
+        ?? (b.result?.isError ? named.cutShort(full, false, MIN_CUT_SUBJECT) : undefined);
       // A missing commit misleads less than a false one.
       if (b.result?.isError && !shown) continue;
       // Output of several commits or calls cannot be split reliably, so there a hash is taken only from a line that names this subject.
       const lone = segments.length === 1 && !b.result?.isError && !b.result?.shared;
-      const hash = shown?.hash ?? (lone ? hashFromOutput(output, named, full, seg) : undefined);
+      // Once the commit's own line is found, another hash in the output is not its.
+      const hash = shown ? shown.hash : lone ? hashFromOutput(output, named, full, seg) : undefined;
 
       // One entry per commit: the same message seen hashless (`-q` prints no hash) and hashed is one commit, keep the hashed.
       const dup = commits.find((c) => c.message === message && (!c.hash || !hash || c.hash === hash));
