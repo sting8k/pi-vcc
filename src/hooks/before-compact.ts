@@ -3,6 +3,7 @@ import { buildSessionProjection } from "@earendil-works/pi-coding-agent";
 import { writeFileSync } from "fs";
 import { compileRanked } from "../core/summarize";
 import { normalize } from "../core/normalize";
+import { succeededFileOps } from "../core/file-ops";
 import { getSessionGlobalIndexById } from "../core/global-indices";
 import { isSkippedCustom, toLiveMessage, toLlmSafe, toSummaryMessage } from "../core/summary-messages";
 import { parseKeepAndPrompt, PI_VCC_COMPACT_INSTRUCTION } from "../core/compact-args";
@@ -669,10 +670,10 @@ export const registerBeforeCompactHook = (pi: ExtensionAPI) => {
       messages,
       sourceIndices,
       previousSummary: preparation.previousSummary,
-      fileOps: {
-        readFiles: [...preparation.fileOps.read],
-        modifiedFiles: [...preparation.fileOps.written, ...preparation.fileOps.edited],
-      },
+      fileOps: succeededFileOps(
+        preparation.fileOps,
+        (branchEntries as any[]).flatMap((e) => (e.type === "message" && e.message ? [e.message] : [])),
+      ),
       trackCommands: settings.trackCommands,
       ranking: {
         maxBriefChars: Math.round(RANKED_BRIEF_BUDGET_TOKENS * tokenEstimate.charsPerToken),

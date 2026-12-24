@@ -23,7 +23,9 @@ export type NormalizedBlock =
   // user. It renders in the brief but is not read into [User Messages].
   | { kind: "user"; text: string; sourceIndex?: number; injected?: boolean }
   | { kind: "assistant"; text: string; sourceIndex?: number }
+  // `result`: how the call ended; absent when the messages do not show it.
+  // `shared`: the text is the output of a script that made other calls too.
   // `nested`: the calls this call made itself, read from its result message.
-  | { kind: "tool_call"; name: string; args: Record<string, unknown>; sourceIndex?: number; nested?: NestedCall[] }
+  | { kind: "tool_call"; name: string; args: Record<string, unknown>; sourceIndex?: number; result?: { text: string; isError: boolean; shared?: boolean }; nested?: NestedCall[] }
   | { kind: "tool_result"; name: string; text: string; sourceIndex?: number }
   | { kind: "bash"; command: string; output: string; exitCode: number | undefined; sourceIndex?: number };

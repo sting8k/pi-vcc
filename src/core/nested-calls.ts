@@ -1,4 +1,5 @@
 import type { NestedCall, NormalizedBlock } from "../types";
+import { sanitize } from "./sanitize";
 
 /**
  * Tool calls a tool made while it ran, such as the calls of a codemode
@@ -48,10 +49,21 @@ export const toolCallsOf = (msg: unknown): { name: string; arguments: Record<str
  * Blocks with each tool call followed by its nested calls as tool calls of
  * their own, under the parent's `#N`. For extractors that read tool calls
  * (files, commits, tracked commands), so a call made from a script counts
- * like one the model made directly.
+ * like one the model made directly. Pi records what a nested call printed only
+ * when it failed (the start of it, as `error`); one that succeeded has the
+ * script's result, marked `shared` when the script made other calls too. One
+ * still running when the script ended is not known to have done anything, and
+ * counts as failed.
  */
 export const withNestedCalls = (blocks: NormalizedBlock[]): NormalizedBlock[] =>
-  blocks.flatMap((b): NormalizedBlock[] =>
-    b.kind === "tool_call" && b.nested?.length
-      ? [b, ...b.nested.map((n): NormalizedBlock => ({ kind: "tool_call", name: n.name, args: n.args, sourceIndex: b.sourceIndex }))]
-      : [b]);
+  blocks.flatMap((b): NormalizedBlock[] => {
+    if (b.kind !== "tool_call" || !b.nested?.length) return [b];
+    const succeeded = { text: b.result?.text ?? "", isError: false, ...(b.nested.length > 1 ? { shared: true } : {}) };
+    return [b, ...b.nested.map((n): NormalizedBlock => ({
+      kind: "tool_call",
+      name: n.name,
+      args: n.args,
+      sourceIndex: b.sourceIndex,
+      result: n.status ? { text: sanitize(n.error ?? ""), isError: true } : succeeded,
+    }))];
+  });

@@ -1,41 +1,17 @@
 import type { SessionMessageEntry } from "@earendil-works/pi-coding-agent";
-import type { NestedCall, NormalizedBlock } from "../types";
+import type { NormalizedBlock } from "../types";
 import { textOf } from "./content";
 import { nestedCallsOf } from "./nested-calls";
 import { sanitize } from "./sanitize";
+import { outcomesByCall } from "./tool-results";
 
 type AgentMessage = SessionMessageEntry["message"];
-
-/**
- * Nested calls per tool call part. Pi records them on the call's result
- * message, which sits before the next assistant message; past it, a reused
- * id (after an interrupted call) belongs to a later call.
- */
-const nestedByCallPart = (messages: AgentMessage[]): Map<unknown, NestedCall[]> => {
-  const byPart = new Map<unknown, NestedCall[]>();
-  for (let i = 0; i < messages.length; i++) {
-    const msg = messages[i];
-    if (msg.role !== "assistant" || !Array.isArray(msg.content)) continue;
-    const open = new Map<string, unknown>();
-    for (const part of msg.content) {
-      if (part.type === "toolCall" && typeof part.id === "string") open.set(part.id, part);
-    }
-    for (let j = i + 1; j < messages.length && open.size > 0; j++) {
-      const res = messages[j];
-      if (res.role === "assistant") break;
-      if (res.role !== "toolResult" || !open.has(res.toolCallId)) continue;
-      const nested = nestedCallsOf(res);
-      if (nested.length > 0) byPart.set(open.get(res.toolCallId), nested);
-      open.delete(res.toolCallId);
-    }
-  }
-  return byPart;
-};
 
 const normalizeOne = (
   msg: AgentMessage,
   msgIndex: number | undefined,
-  nestedByPart: Map<unknown, NestedCall[]>,
+  outcomes: ReturnType<typeof outcomesByCall>,
+  resultText: (msg: unknown) => string,
 ): NormalizedBlock[] => {
   if (msg.role === "user") {
     const blocks: NormalizedBlock[] = [];
@@ -63,7 +39,7 @@ const normalizeOne = (
     return [{
       kind: "tool_result",
       name: msg.toolName,
-      text: sanitize(textOf(msg.content)),
+      text: resultText(msg),
       sourceIndex: msgIndex,
     }];
   }
@@ -79,13 +55,15 @@ const normalizeOne = (
       if (part.type === "text") {
         blocks.push({ kind: "assistant", text: sanitize(part.text), sourceIndex: msgIndex });
       } else if (part.type === "toolCall") {
-        const nested = nestedByPart.get(part);
+        const outcome = outcomes.get(part);
+        const nested = nestedCallsOf(outcome?.message);
         blocks.push({
           kind: "tool_call",
           name: part.name,
           args: part.arguments,
           sourceIndex: msgIndex,
-          ...(nested ? { nested } : {}),
+          ...(outcome ? { result: { text: outcome.message ? resultText(outcome.message) : "", isError: outcome.isError } } : {}),
+          ...(nested.length > 0 ? { nested } : {}),
         });
       }
     }
@@ -107,8 +85,15 @@ export const normalize = (
   messages: SessionMessageEntry["message"][],
   sourceIndices?: Array<number | undefined>,
 ): NormalizedBlock[] => {
-  const nestedByPart = nestedByCallPart(messages);
-  return messages.flatMap((msg, i) => normalizeOne(msg, sourceIndices ? sourceIndices[i] : i, nestedByPart));
+  const outcomes = outcomesByCall(messages);
+  // A result's text goes on its own block and on its call's; clean it once.
+  const texts = new Map<unknown, string>();
+  const resultText = (msg: unknown): string => {
+    let text = texts.get(msg);
+    if (text === undefined) texts.set(msg, text = sanitize(textOf((msg as { content: Parameters<typeof textOf>[0] }).content)));
+    return text;
+  };
+  return messages.flatMap((msg, i) => normalizeOne(msg, sourceIndices ? sourceIndices[i] : i, outcomes, resultText));
 };
 
 

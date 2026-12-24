@@ -3,8 +3,7 @@ import { extractCommits } from "../src/extract/commits";
 import type { NormalizedBlock } from "../src/types";
 
 const commitBlocks = (command: string): NormalizedBlock[] => [
-  { kind: "tool_call", name: "bash", args: { command } },
-  { kind: "tool_result", name: "bash", text: "[master 5416801] commit" },
+  { kind: "tool_call", name: "bash", args: { command }, result: { text: "[master 5416801] commit", isError: false } },
 ];
 
 describe("extractCommits", () => {
@@ -101,8 +100,8 @@ describe("extractCommits", () => {
         args: {
           command: `git add a && git commit -m "docs: explain git commit -m" && git add b && git commit -m "$(cat <<'EOF'\nfeat: add retry to upload client\nEOF\n)"`,
         },
+        result: { text: "[master 5416801] docs: explain git commit -m\n 1 file changed\n[master 77aa001] unrelated", isError: false },
       },
-      { kind: "tool_result", name: "bash", text: "[master 5416801] docs: explain git commit -m\n 1 file changed\n[master 77aa001] unrelated" },
     ];
     expect(extractCommits(blocks)).toEqual([
       { hash: "5416801", message: "docs: explain git commit -m" },
@@ -112,8 +111,7 @@ describe("extractCommits", () => {
 
   it("hashes quiet commits in a chain from `git log --oneline` lines naming them", () => {
     const blocks: NormalizedBlock[] = [
-      { kind: "tool_call", name: "bash", args: { command: 'git commit -q -m "fix: one" && git commit -q -m "fix: two" && git log --oneline -2' } },
-      { kind: "tool_result", name: "bash", text: "bbb2222 (HEAD -> master) fix: two\naaa1111 fix: one" },
+      { kind: "tool_call", name: "bash", args: { command: 'git commit -q -m "fix: one" && git commit -q -m "fix: two" && git log --oneline -2' }, result: { text: "bbb2222 (HEAD -> master) fix: two\naaa1111 fix: one", isError: false } },
     ];
     expect(extractCommits(blocks)).toEqual([
       { hash: "aaa1111", message: "fix: one" },
@@ -144,8 +142,7 @@ describe("extractCommits", () => {
 
   // `-q` makes git print no hash, so these commits are hashless.
   const quietBlocks = (command: string): NormalizedBlock[] => [
-    { kind: "tool_call", name: "bash", args: { command } },
-    { kind: "tool_result", name: "bash", text: "" },
+    { kind: "tool_call", name: "bash", args: { command }, result: { text: "", isError: false } },
   ];
 
   it("extracts the subject from combined short flags ending in m", () => {
@@ -193,16 +190,14 @@ describe("extractCommits", () => {
     expect(extractCommits([...hashed, ...hashless])).toEqual(want);
     // Two commits that share a message but have different hashes stay two.
     const other = [
-      { kind: "tool_call", name: "bash", args: { command: 'git commit -m "fix: handle empty config"' } },
-      { kind: "tool_result", name: "bash", text: "[master 9999999] commit" },
+      { kind: "tool_call", name: "bash", args: { command: 'git commit -m "fix: handle empty config"' }, result: { text: "[master 9999999] commit", isError: false } },
     ] as NormalizedBlock[];
     expect(extractCommits([...hashed, ...other]).map((x) => x.hash)).toEqual(["5416801", "9999999"]);
   });
 
   const hashOf = (text: string): string | undefined =>
     extractCommits([
-      { kind: "tool_call", name: "bash", args: { command: 'git commit -q -m "fix: handle empty config"' } },
-      { kind: "tool_result", name: "bash", text },
+      { kind: "tool_call", name: "bash", args: { command: 'git commit -q -m "fix: handle empty config"' }, result: { text, isError: false } },
     ])[0].hash;
 
   it("leaves a lone commit without a hash when the output only holds unrelated hex", () => {
