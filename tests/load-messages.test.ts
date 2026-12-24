@@ -47,6 +47,28 @@ describe("loadAllMessages", () => {
     }
   });
 
+  it("skips !! shell commands but keeps their #N index slot", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pi-vcc-load-excluded-bash-"));
+    const file = join(dir, "session.jsonl");
+    try {
+      const bash = (id: string, excludeFromContext?: boolean) =>
+        JSON.stringify({ type: "message", id, message: { role: "bashExecution", command: "ls", output: "x", exitCode: 0, excludeFromContext } });
+      const lines = [
+        JSON.stringify({ type: "message", id: "m1", message: { role: "user", content: "u1" } }),
+        bash("b1", true),
+        bash("b2", false),
+        bash("b3"),
+      ];
+      writeFileSync(file, lines.join("\n") + "\n", "utf8");
+
+      const loaded = loadAllMessages(file, false);
+      expect(loaded.rendered.map((e) => [e.index, e.role])).toEqual([[0, "user"], [2, "bash"], [3, "bash"]]);
+      expect(loaded.rawMessages.map((m) => m.role)).toEqual(["user", "bashExecution", "bashExecution"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("loads JSONL incrementally across read-chunk boundaries", () => {
     const dir = mkdtempSync(join(tmpdir(), "pi-vcc-load-chunked-"));
     const file = join(dir, "session.jsonl");
