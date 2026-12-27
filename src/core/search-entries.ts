@@ -1,8 +1,9 @@
 import type { Message, ToolCall } from "@earendil-works/pi-ai";
-import type { RenderedEntry } from "./render-entries";
+import { renderMessage, type RenderedEntry } from "./render-entries";
 import { textOf, isContentBearing, extractToolCallText, extractToolCallArgsText, clip } from "./content";
 import { extractPaths } from "./tool-args";
-import { toolCallsOf } from "./nested-calls";
+import { scriptOnlyCalled, toolCallsOf } from "./nested-calls";
+import { outcomesByCall } from "./tool-results";
 
 export interface SearchHit extends RenderedEntry {
   /** Context snippet around the first matched term (only when query provided) */
@@ -377,27 +378,47 @@ const lineSnippet = (text: string, regex: RegExp, contextLines = 2): string | un
  */
 const TOOL_ARGS_BUDGET = 2000;
 
-/**
- * Tool name of the recall tool itself (src/tools/recall.ts). A search
- * operation must not match its own query or its own prior output: the
- * vcc_recall invocation is persisted as an ordinary assistant toolCall (its
- * `{ query }` argument, excluded below in `toolCallArgsText`) followed by an
- * ordinary toolResult message (its `N matches for "<query>"` text, excluded
- * in `fullText`) — without both exclusions a repeated query keeps matching
- * its own prior invocation/output and the hit count grows on every search.
- * This is a targeted introspection invariant for one named tool, not a
- * general allowlist/blocklist over tool names or tool results.
- */
 const RECALL_TOOL_NAME = "vcc_recall";
 
-/** Text of every toolCall's arguments in a message's content, for search —
- *  bounded once, in aggregate, by TOOL_ARGS_BUDGET. Excludes the recall
- *  tool's own arguments (see RECALL_TOOL_NAME). */
+/**
+ * Drop prior searches before matching and ranking. Even a blank result can
+ * match by role or change the order of other hits. Keep the original #N.
+ */
+const withoutRecall = (entries: RenderedEntry[], messages: Message[]) => {
+  const skip = new Set<unknown>();
+  if (messages.some(m => scriptOnlyCalled(m, RECALL_TOOL_NAME))) {
+    for (const [part, { message }] of outcomesByCall(messages)) {
+      if (scriptOnlyCalled(message, RECALL_TOOL_NAME)) {
+        skip.add(part);
+        skip.add(message);
+      }
+    }
+  }
+
+  const rows: RenderedEntry[] = [];
+  const raw: Message[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    let entry = entries[i], msg = messages[i];
+    if (msg?.role === "toolResult" && (skip.has(msg) || msg.toolName?.toLowerCase() === RECALL_TOOL_NAME)) continue;
+    if (msg?.role === "assistant" && Array.isArray(msg.content)) {
+      const content = msg.content.filter(p => p.type !== "toolCall" ||
+        (p.name?.toLowerCase() !== RECALL_TOOL_NAME && !skip.has(p)));
+      if (content.length !== msg.content.length) {
+        if (!content.some(p => p.type === "toolCall") && !textOf(content).trim()) continue;
+        msg = { ...msg, content };
+        entry = renderMessage(msg, entry.index);
+      }
+    }
+    rows.push(entry);
+    raw.push(msg);
+  }
+  return { entries: rows, messages: raw };
+};
+
 const toolCallArgsText = (content: Message["content"]): string => {
   if (!content || typeof content === "string") return "";
   const raw = (content as { type: string }[])
     .filter((part): part is ToolCall => part.type === "toolCall")
-    .filter((part) => part.name?.toLowerCase() !== RECALL_TOOL_NAME)
     .map((part) => extractToolCallArgsText(part.arguments))
     .filter(Boolean)
     .join("\n");
@@ -409,21 +430,10 @@ const toolCallArgsText = (content: Message["content"]): string => {
  * arguments (bash command, Write/Edit content, etc.) so a match that only
  * exists in a tool call's arguments is still findable and its snippet is
  * derived from the same text.
- *
- * The recall tool's own toolResult is excluded (searchable text ""): it
- * echoes back `N matches for "<query>"` from the *previous* recall call, so
- * indexing it would make a repeated query self-match and grow with every
- * search. This only affects search indexing — browse/no-query returns
- * entries before fullText runs (see `searchEntries`), and #N expand reads
- * the message/entry directly, not through this function, so the toolResult
- * is still fully visible there.
  */
 const fullText = (msg: Message): string => {
   if ((msg as any).role === "bashExecution") {
     return `${(msg as any).command ?? ""} ${(msg as any).output ?? ""}`;
-  }
-  if (msg.role === "toolResult" && msg.toolName?.toLowerCase() === RECALL_TOOL_NAME) {
-    return "";
   }
   const text = textOf(msg.content);
   const argsText = toolCallArgsText(msg.content);
@@ -611,12 +621,13 @@ const capHits = (hits: SearchHit[], cap: number): SearchResult => {
  * a caller (the recall tool) needs to report a capped result set honestly.
  */
 export const searchEntriesDetailed = (
-  entries: RenderedEntry[],
-  messages: Message[],
+  allEntries: RenderedEntry[],
+  allMessages: Message[],
   query?: string,
   tuning?: SearchTuning,
 ): SearchResult => {
-  if (!query?.trim()) return { hits: entries, totalBeforeCap: entries.length, truncated: false };
+  if (!query?.trim()) return { hits: allEntries, totalBeforeCap: allEntries.length, truncated: false };
+  const { entries, messages } = withoutRecall(allEntries, allMessages);
 
   const relativeFloor = tuning?.relativeFloor ?? BM25_RELATIVE_FLOOR;
   const cap = tuning?.cap ?? SEARCH_RESULT_CAP;
