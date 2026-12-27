@@ -123,6 +123,7 @@ describe("recall: scripts and the calls they made", () => {
   const query = "bluebird";
   const recallCode = 'text(await tools.vcc_recall({ query: "bluebird" }))';
   const recallCall = { id: "c1/1", name: "vcc_recall", arguments: { query }, status: "ok" };
+  const detail = { id: "c1/1", name: "vcc_recall", args: JSON.stringify({ query }), status: "ok" };
   const search = (messages: Message[], term = query) =>
     searchEntries(messages.map((m, i) => renderMessage(m, i)), messages, term);
 
@@ -130,7 +131,7 @@ describe("recall: scripts and the calls they made", () => {
     const messages = [userMsg("bluebird crashed")];
     for (let i = 0; i < 4; i++) {
       const result = scriptResult("c1", [recallCall]);
-      result.details = { calls: [recallCall] };
+      result.details = { calls: [detail] };
       result.content[0].text = '1 match for "bluebird": crashed';
       messages.push(scriptCall("c1", recallCode), result);
       expect(search(messages).map(h => h.index)).toEqual([0]);
@@ -161,13 +162,35 @@ describe("recall: scripts and the calls they made", () => {
       scriptResult("c1", []),
       scriptResult("c2", [recallCall]),
       { ...scriptResult("c1"), nestedCalls: undefined },
-      { ...scriptResult("c1", [recallCall]), details: { calls: [recallCall, { name: "models.classify" }] } },
+      { ...scriptResult("c1", [recallCall]), details: { calls: [detail, { name: "models.classify" }] } },
     ]) {
       const messages = [scriptCall("c1", recallCode), result];
       expect(search(messages)).toHaveLength(1);
       expect(search(messages, "saved")).toHaveLength(1);
     }
     expect(search([scriptCall("", recallCode), scriptResult("", [recallCall])])).toHaveLength(1);
+  });
+
+  it("keeps both entries when a supposedly complete record is malformed", () => {
+    const result = scriptResult("c1", [recallCall]);
+    for (const bad of [
+      { ...result, nestedCalls: { calls: [recallCall] } },
+      { ...result, nestedCalls: { complete: true, calls: "vcc_recall" } },
+      scriptResult("c1", [{ name: "vcc_recall", status: "ok" }]),
+      scriptResult("c1", [{ ...recallCall, id: undefined }]),
+      scriptResult("c1", [{ ...recallCall, id: "other/1" }]),
+      scriptResult("c1", [{ ...recallCall, arguments: undefined }]),
+      scriptResult("c1", [{ ...recallCall, arguments: [] }]),
+      scriptResult("c1", [{ ...recallCall, argumentsBytes: 90000 }]),
+      scriptResult("c1", [recallCall, recallCall]),
+      { ...result, details: { calls: [] } },
+      { ...result, details: { calls: [{ ...detail, args: null }] } },
+      { ...result, details: { calls: [{ ...detail, id: "other/1" }] } },
+      { ...result, details: { calls: [{ ...detail, status: "error" }] } },
+    ]) {
+      const messages = [scriptCall("c1", recallCode), bad];
+      expect(search(messages, "bluebird|saved").map(h => h.index)).toEqual([0, 1]);
+    }
   });
 
   it("clips a script or a long command in a list and shows all of it when expanded", () => {
