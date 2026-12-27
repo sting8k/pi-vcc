@@ -1,8 +1,9 @@
 import type { Message, ToolCall } from "@earendil-works/pi-ai";
-import type { RenderedEntry } from "./render-entries";
+import { renderMessage, type RenderedEntry } from "./render-entries";
 import { textOf, isContentBearing, extractToolCallText, extractToolCallArgsText, clip } from "./content";
 import { extractPaths } from "./tool-args";
-import { toolCallsOf } from "./nested-calls";
+import { scriptOnlyCalled, toolCallsOf } from "./nested-calls";
+import { outcomesByCall } from "./tool-results";
 
 export interface SearchHit extends RenderedEntry {
   /** Context snippet around the first matched term (only when query provided) */
@@ -430,6 +431,37 @@ const fullText = (msg: Message): string => {
   return argsText ? `${text}\n${argsText}` : text;
 };
 
+/** Skip only paired recall scripts, before matching and ranking. Keep the original #N. */
+const withoutRecallScripts = (entries: RenderedEntry[], messages: Message[]) => {
+  if (!messages.some(m => scriptOnlyCalled(m, RECALL_TOOL_NAME))) return { entries, messages };
+
+  const skip = new Set<unknown>();
+  for (const [part, { message }] of outcomesByCall(messages)) {
+    if (scriptOnlyCalled(message, RECALL_TOOL_NAME)) {
+      skip.add(part);
+      skip.add(message);
+    }
+  }
+
+  const rows: RenderedEntry[] = [];
+  const raw: Message[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    let entry = entries[i], msg = messages[i];
+    if (skip.has(msg)) continue;
+    if (msg?.role === "assistant" && Array.isArray(msg.content)) {
+      const content = msg.content.filter(p => !skip.has(p));
+      if (content.length !== msg.content.length) {
+        if (!content.some(p => p.type === "toolCall") && !textOf(content).trim()) continue;
+        msg = { ...msg, content };
+        entry = renderMessage(msg, entry.index);
+      }
+    }
+    rows.push(entry);
+    raw.push(msg);
+  }
+  return { entries: rows, messages: raw };
+};
+
 /**
  * Compute file indicators from a message, counting non-empty content lines
  * per content-bearing file call. Shape-based — no tool-name allowlist.
@@ -611,12 +643,13 @@ const capHits = (hits: SearchHit[], cap: number): SearchResult => {
  * a caller (the recall tool) needs to report a capped result set honestly.
  */
 export const searchEntriesDetailed = (
-  entries: RenderedEntry[],
-  messages: Message[],
+  allEntries: RenderedEntry[],
+  allMessages: Message[],
   query?: string,
   tuning?: SearchTuning,
 ): SearchResult => {
-  if (!query?.trim()) return { hits: entries, totalBeforeCap: entries.length, truncated: false };
+  if (!query?.trim()) return { hits: allEntries, totalBeforeCap: allEntries.length, truncated: false };
+  const { entries, messages } = withoutRecallScripts(allEntries, allMessages);
 
   const relativeFloor = tuning?.relativeFloor ?? BM25_RELATIVE_FLOOR;
   const cap = tuning?.cap ?? SEARCH_RESULT_CAP;

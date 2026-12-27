@@ -4,6 +4,10 @@ All notable changes to `@sting8k/pi-vcc` are documented in this file.
 
 ## [Unreleased]
 
+### Fixes
+
+- Repeated searches no longer find earlier Codemode scripts and their output when Pi confirms that the scripts called only `vcc_recall`. You can still read those entries with `range` or `expand`.
+
 ## [0.13.2]
 
 ### Fixes

@@ -2,6 +2,7 @@ import { describe, it, expect } from "bun:test";
 import { mkdtempSync, writeFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+import type { Message } from "@earendil-works/pi-ai";
 import { compile } from "../src/core/summarize";
 import { compileBrief } from "../src/core/brief";
 import { normalize } from "../src/core/normalize";
@@ -9,6 +10,7 @@ import { rankBriefBlocks, selectRankedBriefBlocks } from "../src/core/rank";
 import { extractCommits } from "../src/extract/commits";
 import { extractTrackedCommands } from "../src/extract/tracked-commands";
 import { renderMessage } from "../src/core/render-entries";
+import { searchEntries } from "../src/core/search-entries";
 import { registerRecallTool } from "../src/tools/recall";
 import type { NestedCall, NormalizedBlock } from "../src/types";
 import { assistantText, userMsg, isolateConfig } from "./fixtures";
@@ -118,6 +120,79 @@ describe("summary: calls made from a script", () => {
 });
 
 describe("recall: scripts and the calls they made", () => {
+  const query = "bluebird";
+  const recallCode = 'text(await tools.vcc_recall({ query: "bluebird" }))';
+  const recallCall = { id: "c1/1", name: "vcc_recall", arguments: { query }, status: "ok" };
+  const detail = { id: "c1/1", name: "vcc_recall", args: JSON.stringify({ query }), status: "ok" };
+  const search = (messages: Message[], term = query) =>
+    searchEntries(messages.map((m, i) => renderMessage(m, i)), messages, term);
+
+  it("keeps the original hit when Codemode repeats a search", () => {
+    const messages = [userMsg("bluebird crashed")];
+    for (let i = 0; i < 4; i++) {
+      const result = scriptResult("c1", [recallCall]);
+      result.details = { calls: [detail] };
+      result.content[0].text = '1 match for "bluebird": crashed';
+      messages.push(scriptCall("c1", recallCode), result);
+      expect(search(messages).map(h => h.index)).toEqual([0]);
+    }
+    expect(search(messages, "crash.*")).toHaveLength(1);
+    expect(search(messages, "^assistant|^tool_result")).toHaveLength(0);
+    expect(search(messages, "")).toHaveLength(9);
+    messages.push(userMsg("bluebird recovered"));
+    expect(search(messages, "recovered")[0].index).toBe(9);
+  });
+
+  it("keeps other text and calls in the same assistant message", () => {
+    const call = scriptCall("c1", recallCode);
+    call.content.push({ type: "text", text: "checking" }, ...scriptCall("c2", 'text("another")').content);
+    const messages = [call, scriptResult("c1", [recallCall, { ...recallCall, id: "c1/2", status: "error" }])];
+    expect(search(messages)).toHaveLength(0);
+    expect(search(messages, "checking")).toHaveLength(1);
+    expect(search(messages, "another")[0].summary).not.toContain(query);
+    expect(call.content).toHaveLength(3);
+  });
+
+  it("keeps scripts when the record is mixed, incomplete or unmatched", () => {
+    for (const result of [
+      scriptResult("c1", [recallCall, CALLS[1]]),
+      scriptResult("c1", [recallCall], false),
+      scriptResult("c1", [{ ...recallCall, status: "unfinished" }]),
+      scriptResult("c1", [recallCall, null]),
+      scriptResult("c1", []),
+      scriptResult("c2", [recallCall]),
+      { ...scriptResult("c1"), nestedCalls: undefined },
+      { ...scriptResult("c1", [recallCall]), details: { calls: [detail, { name: "models.classify" }] } },
+    ]) {
+      const messages = [scriptCall("c1", recallCode), result];
+      expect(search(messages)).toHaveLength(1);
+      expect(search(messages, "saved")).toHaveLength(1);
+    }
+    expect(search([scriptCall("", recallCode), scriptResult("", [recallCall])])).toHaveLength(1);
+  });
+
+  it("keeps both entries when a supposedly complete record is malformed", () => {
+    const result = scriptResult("c1", [recallCall]);
+    for (const bad of [
+      { ...result, nestedCalls: { calls: [recallCall] } },
+      { ...result, nestedCalls: { complete: true, calls: "vcc_recall" } },
+      scriptResult("c1", [{ name: "vcc_recall", status: "ok" }]),
+      scriptResult("c1", [{ ...recallCall, id: undefined }]),
+      scriptResult("c1", [{ ...recallCall, id: "other/1" }]),
+      scriptResult("c1", [{ ...recallCall, arguments: undefined }]),
+      scriptResult("c1", [{ ...recallCall, arguments: [] }]),
+      scriptResult("c1", [{ ...recallCall, argumentsBytes: 90000 }]),
+      scriptResult("c1", [recallCall, recallCall]),
+      { ...result, details: { calls: [] } },
+      { ...result, details: { calls: [{ ...detail, args: null }] } },
+      { ...result, details: { calls: [{ ...detail, id: "other/1" }] } },
+      { ...result, details: { calls: [{ ...detail, status: "error" }] } },
+    ]) {
+      const messages = [scriptCall("c1", recallCode), bad];
+      expect(search(messages, "bluebird|saved").map(h => h.index)).toEqual([0, 1]);
+    }
+  });
+
   it("clips a script or a long command in a list and shows all of it when expanded", () => {
     const code = `${SCRIPT}\n${"// padding line\n".repeat(30)}text("done");`;
     const listed = renderMessage(scriptCall("c1", code), 1).summary;
@@ -145,7 +220,10 @@ describe("recall: scripts and the calls they made", () => {
   });
 
   it("serves the script, its calls and a file it wrote through the recall tool", async () => {
-    const messages = [userMsg("check a and b"), scriptCall("c1"), scriptResult("c1")];
+    const messages = [
+      userMsg("check a and b"), scriptCall("c1"), scriptResult("c1"),
+      scriptCall("c2", recallCode), scriptResult("c2", [{ ...recallCall, id: "c2/1" }]),
+    ];
     const dir = mkdtempSync(join(tmpdir(), "pi-vcc-nested-"));
     const file = join(dir, "session.jsonl");
     const ids = messages.map((_, i) => `m${i}`);
@@ -170,6 +248,8 @@ describe("recall: scripts and the calls they made", () => {
       expect(touched).not.toContain("src/a.ts");
 
       expect(await recall({ query: "#2:result.md" })).toContain("3 pass");
+      expect(await recall({ range: [3, 4] })).toContain("#3 [assistant] codemode");
+      expect(await recall({ expand: [4] })).toContain("#4 [tool_result] [codemode] calls: vcc_recall");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -31,6 +31,30 @@ export const nestedCallsOf = (msg: unknown): NestedCall[] => {
 export const nestedRecordIncomplete = (msg: unknown): boolean =>
   isRecord(msg) && isRecord(msg.nestedCalls) && msg.nestedCalls.complete === false;
 
+/** Only a complete record can tell us that the script made no other calls. */
+export const scriptOnlyCalled = (msg: unknown, name: string): boolean => {
+  if (!isRecord(msg) || msg.role !== "toolResult" || msg.toolName !== "codemode") return false;
+  if (typeof msg.toolCallId !== "string" || !msg.toolCallId.trim()) return false;
+  const record = msg.nestedCalls;
+  if (!isRecord(record) || record.complete !== true || !Array.isArray(record.calls) || !record.calls.length) return false;
+
+  // Codemode can also list model calls that Pi does not count as nested tools.
+  const details = isRecord(msg.details) && Array.isArray(msg.details.calls) ? msg.details.calls : undefined;
+  if (msg.details !== undefined && details?.length !== record.calls.length) return false;
+
+  for (const [i, call] of record.calls.entries()) {
+    if (!isRecord(call) || call.id !== `${msg.toolCallId}/${i + 1}` || call.name !== name) return false;
+    if (!isRecord(call.arguments) || call.argumentsBytes !== undefined) return false;
+    if (call.status !== "ok" && call.status !== "error") return false;
+    if (details) {
+      const other = details[i];
+      if (!isRecord(other) || other.id !== call.id || other.name !== name ||
+          other.status !== call.status || typeof other.args !== "string") return false;
+    }
+  }
+  return true;
+};
+
 /**
  * Every tool call an entry holds, for recall: the calls of an assistant
  * message, or the nested calls recorded on a tool result.
