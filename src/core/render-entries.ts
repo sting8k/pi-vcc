@@ -67,6 +67,17 @@ const extractFilesFromContent = (content: Message["content"]): string[] => {
   return toolCallParts(content).flatMap((c) => extractPaths(c.arguments));
 };
 
+export const searchFields = (msg: Message, attached: boolean) => {
+  if (attached) {
+    const type = "customType" in msg ? msg.customType : undefined;
+    return { role: `ext:${typeof type === "string" && type ? type : "unknown"}`, attached: true as const, summary: "" };
+  }
+  if (msg.role === "user") return { role: "user", summary: "" };
+  if (msg.role === "toolResult") return { role: "tool_result", summary: "" };
+  if ((msg as any).role === "bashExecution") return { role: "bash", summary: "" };
+  return { role: "assistant", summary: "", files: extractFilesFromContent(msg.content) };
+};
+
 export const renderMessage = (msg: Message, index: number, full = false): RenderedEntry => {
   if (msg.role === "user") {
     return { index, role: "user", summary: full ? textOf(msg.content) : clip(textOf(msg.content), 300) };

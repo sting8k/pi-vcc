@@ -8,10 +8,10 @@
  * counting rule so both sides agree by construction.
  *
  * Ported from k0valik/pi-blackhole commit f82e07a (issue #28); the file
- * fallback streams via forEachJsonlLine instead of readFileSync so giant
+ * fallback streams via withSessionFile instead of readFileSync so giant
  * sessions stay within PR #26's memory bounds.
  */
-import { forEachJsonlLine } from "./jsonl";
+import { withSessionFile } from "./jsonl";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 /** Entries counted by the global `#N` index: persisted message entries. */
@@ -74,11 +74,11 @@ export const createGlobalIndexBuilder = () => {
   const byId = new Map<string, number>();
   const ambiguous = new Set<string>();
   // Every entry id → the `#N` recall shows at or before it on its path.
-  const shownAt = new Map<string, number>();
-  const seen = new Set<string>();
+  const shownAt = new Map<string, number | undefined>();
   // Extension messages with no shown entry before them, by the id of the last
   // entry on their path so far; `placed` once a shown entry took them.
-  const waiting = new Map<string, string[]>();
+  interface Pending { id: string; previous?: Pending }
+  const waiting = new Map<string, Pending>();
   const placed = new Set<string>();
   let messageIndex = 0;
 
@@ -95,16 +95,14 @@ export const createGlobalIndexBuilder = () => {
   const setShownAt = (id: string | undefined, index: number | undefined) => {
     if (!id) return;
     // A repeated id cannot be followed: entries after it get no anchor.
-    if (seen.has(id)) { shownAt.delete(id); return; }
-    seen.add(id);
-    if (index !== undefined) shownAt.set(id, index);
+    shownAt.set(id, shownAt.has(id) ? undefined : index);
   };
 
-  const wait = (id: string | undefined, repeated: boolean, ids: string[]) => {
+  const wait = (id: string | undefined, repeated: boolean, ids?: Pending) => {
     if (!id) return;
     // A repeated id cannot be followed: nothing waits behind it.
     if (repeated) waiting.delete(id);
-    else if (ids.length > 0) waiting.set(id, ids);
+    else if (ids) waiting.set(id, ids);
   };
 
   return {
@@ -112,8 +110,8 @@ export const createGlobalIndexBuilder = () => {
       const id = usableId(entry);
       const parentId = typeof entry?.parentId === "string" ? entry.parentId : undefined;
       const parentAt = parentId === undefined ? undefined : shownAt.get(parentId);
-      const carried = (parentId === undefined ? undefined : waiting.get(parentId)) ?? [];
-      const repeated = id !== undefined && seen.has(id);
+      const carried = parentId === undefined ? undefined : waiting.get(parentId);
+      const repeated = id !== undefined && shownAt.has(id);
       if (!isCountedMessageEntry(entry)) {
         setShownAt(id, parentAt);
         const own = id && isExtensionMessageEntry(entry) ? id : undefined;
@@ -122,7 +120,7 @@ export const createGlobalIndexBuilder = () => {
           return { after: parentAt };
         }
         if (own && repeated) { byId.delete(own); ambiguous.add(own); }
-        wait(id, repeated, own ? [...carried, own] : carried);
+        wait(id, repeated, own ? { id: own, previous: carried } : carried);
         return {};
       }
       const index = messageIndex++;
@@ -133,7 +131,13 @@ export const createGlobalIndexBuilder = () => {
         return { index };
       }
       setShownAt(id, index);
-      const before = carried.filter((x) => !placed.has(x) && !ambiguous.has(x));
+      if (!carried) return { index };
+      const before: string[] = [];
+      for (let p: Pending | undefined = carried; p; p = p.previous) {
+        if (placed.has(p.id)) break;
+        if (!ambiguous.has(p.id)) before.push(p.id);
+      }
+      before.reverse();
       for (const x of before) { placed.add(x); setRef(x, index); }
       return before.length > 0 ? { index, before } : { index };
     },
@@ -160,20 +164,15 @@ export const buildGlobalIndexById = (entries: readonly any[]): Map<string, numbe
  */
 export const loadGlobalIndexById = (sessionFile: string): Map<string, number> | undefined => {
   const b = createGlobalIndexBuilder();
-  let ok: boolean;
   try {
-    ok = forEachJsonlLine(sessionFile, (line) => {
-      if (line.length === 0) return;
-      try {
-        b.add(JSON.parse(line.toString("utf8")));
-      } catch {
-        // Corrupt lines are silently dropped by pi too.
-      }
+    return withSessionFile(sessionFile, (file) => {
+      if (!file.exists) return undefined;
+      file.scan(b.add);
+      return b.map();
     });
   } catch {
     return undefined;
   }
-  return ok ? b.map() : undefined;
 };
 
 /** Prefer the in-memory tree, which is in the same order as the session file. */
