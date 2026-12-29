@@ -3,6 +3,9 @@
 How the ranked brief compaction (`compileRanked`) is measured against the shipped
 baseline compaction (**master 0.3.18**), plus the current results.
 
+For `vcc_recall` search latency and memory use, see the
+[file-backed recall benchmark](recall.md).
+
 > [`benchmark.ts`](./benchmark.ts) in this folder is a **self-contained template**
 > you can run on your own sessions (see §8). It is a readable starting frame, not a
 > turnkey tool — the fact weights and command families are meant to be edited to

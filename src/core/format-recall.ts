@@ -73,6 +73,12 @@ export function formatTouchedOutput(
   return result;
 }
 
+export function formatRecallEntry(e: SearchHit, query?: string): string {
+  const fileSuffix = e.files?.length ? ` files:[${e.files.join(", ")}]` : "";
+  const body = query && e.snippet ? e.snippet : e.summary;
+  return `#${e.index} [${e.role}]${fileSuffix} ${body}`;
+}
+
 export const formatRecallOutput = (
   entries: SearchHit[],
   query?: string,
@@ -90,11 +96,7 @@ export const formatRecallOutput = (
       ? `Found ${entries.length} matches for "${query}":`
       : `Session history (${entries.length} entries):`;
 
-  const lines = entries.map((e) => {
-    const fileSuffix = e.files?.length ? ` files:[${e.files.join(", ")}]` : "";
-    const body = query && e.snippet ? e.snippet : e.summary;
-    return `#${e.index} [${e.role}]${fileSuffix} ${body}`;
-  });
+  const lines = entries.map((e) => formatRecallEntry(e, query));
 
   return `${header}\n\n${lines.join("\n\n")}`;
 };

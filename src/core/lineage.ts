@@ -1,5 +1,7 @@
 export interface LineageEntryLike {
   id?: string;
+  type?: string;
+  message?: { role?: string };
 }
 
 export interface LineageSessionManagerLike {
@@ -7,20 +9,16 @@ export interface LineageSessionManagerLike {
   getEntries?: () => LineageEntryLike[];
 }
 
-export const getActiveLineageEntryIds = (sessionManager: LineageSessionManagerLike): Set<string> => {
-  try {
-    const branch = sessionManager.getBranch() ?? [];
-    if (branch.length > 0) {
-      return new Set(branch.map((e) => e.id).filter((id): id is string => Boolean(id)));
-    }
-  } catch {
-    // fall through to defensive fallback
+export function activeLineage(manager: LineageSessionManagerLike) {
+  let branch: LineageEntryLike[] | undefined;
+  try { branch = manager.getBranch() ?? []; } catch {}
+  let entries = branch;
+  if (!entries?.length) {
+    try { entries = manager.getEntries?.(); } catch {}
   }
+  const ids = new Set<string>();
+  for (const entry of entries ?? []) if (entry.id) ids.add(entry.id);
+  return { ids, branch };
+}
 
-  try {
-    const all = sessionManager.getEntries?.() ?? [];
-    return new Set(all.map((e) => e.id).filter((id): id is string => Boolean(id)));
-  } catch {
-    return new Set();
-  }
-};
+export const getActiveLineageEntryIds = (manager: LineageSessionManagerLike) => activeLineage(manager).ids;
